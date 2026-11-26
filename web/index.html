@@ -361,8 +361,8 @@ function cardSVG(code, deg) {
   const t = code >> 2, d = TUBES[t];
   const tube = p => '<path d="' + p + '" fill="none" stroke="var(--tube-rim)" stroke-width="28"/><path d="' + p + '" fill="none" stroke="var(--tube)" stroke-width="18"/>';
   let inner = tube(d);
-  // Puente: el tubo N-S pasa por encima; un margen del color de la carta corta el E-O a ambos lados
-  if (t === 4) inner += '<path d="M75 40 V110" stroke="var(--card)" stroke-width="46"/>' + tube("M75 0 V150");
+  // Puente: el tubo E-O sigue entero por debajo; el N-S pasa por encima y le proyecta sombra
+  if (t === 4) inner += '<path d="M75 61 V89" stroke="#000" stroke-opacity=".28" stroke-width="48"/>' + tube("M75 0 V150");
   return '<svg viewBox="0 0 150 150" aria-hidden="true"><rect x="1" y="1" width="148" height="148" rx="12" fill="var(--card)" stroke="var(--card-edge)" stroke-width="2"/>' +
     '<g class="card-rot" style="transform: rotate(' + deg + 'deg)">' + inner + '</g></svg>';
 }
