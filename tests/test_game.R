@@ -199,7 +199,7 @@ test_that("con rotación obligatoria no se puede insertar dos veces", {
 test_that("sin rotación obligatoria se puede insertar dos veces", {
   s <- new_game(game_params(rotation_mandatory = FALSE), seed = 3)
   s2 <- play_turn(s, always_insert)
-  expect_length(s2$deck, 10)
+  expect_length(s2$deck, 20)
   expect_equal(s2$turn, 1L)
 })
 
@@ -208,10 +208,12 @@ test_that("sin rotación obligatoria se puede insertar dos veces", {
 test_that("new_game respeta el reglamento y la composición del mazo", {
   params <- game_params()
   s <- new_game(params, seed = 11)
-  expect_length(s$deck, 10)
+  expect_length(s$deck, 20)
   expect_length(s$cat_deck, 13)
   expect_equal(card_type_of(s$board[1, 4, , ]), "curva")
   expect_equal(card_type_of(s$board[4, 1, , ]), "curva")
+  expect_equal(open_sides(s$board[1, 4, , ]), c(FALSE, FALSE, TRUE, TRUE))  # S-O, hacia adentro
+  expect_equal(open_sides(s$board[4, 1, , ]), c(TRUE, TRUE, FALSE, FALSE))  # N-E, hacia adentro
   expect_equal(which(s$ring_type == "home"), c(1L, 9L))
   expect_equal(which(s$ring_type == "cat"), c(5L, 13L))
   expect_equal(nrow(connected_pairs(s)), 0L)

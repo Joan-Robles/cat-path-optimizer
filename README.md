@@ -6,8 +6,8 @@ Motor de reglas y simulación en R para *No sin mi gato* (*Chabyrinthe*, Antoine
 
 Según el reglamento oficial:
 
-- **Tablero:** 4×4 cartas de canaleta al azar, con curvas obligatorias en las esquinas superior derecha e inferior izquierda. Las cartas sobrantes forman el mazo, boca abajo.
-- **Anillo exterior:** 16 posiciones alrededor del tablero (4 por lado). Al empezar hay un gato arriba de la columna 1, un hogar a la derecha de la fila 1, un gato abajo de la columna 4 y un hogar a la izquierda de la fila 4.
+- **Tablero:** 4×4 cartas de canaleta. Las esquinas superior derecha e inferior izquierda llevan una curva mirando hacia adentro del tablero (S–O y N–E). Las otras 14 cartas salen al azar, con orientación al azar entre las orientaciones distintas de cada una. Las cartas sobrantes forman el mazo, boca abajo.
+- **Anillo exterior:** 16 posiciones alrededor del tablero (4 por lado). Al empezar hay un gato arriba de la columna 1, un hogar a la derecha de la fila 1, un gato abajo de la columna 4 y un hogar a la izquierda de la fila 4. Los puntos de esos dos gatos salen al azar.
 - **Turno: 2 acciones.**
   - *Rotar* una carta un cuarto de vuelta: 90° (derecha) o 270° (izquierda). Girarla 180° cuesta las dos acciones del turno. En la recta y la doble curva 90° y 270° dan la misma orientación; el puente y la cruz no cambian al girar.
   - *Insertar:* se roba la carta de arriba del mazo y se mete por una de las 16 posiciones del borde, empujando la fila o la columna. La carta que sale por el extremo opuesto va al fondo del mazo.
@@ -25,16 +25,16 @@ Según el reglamento oficial:
 
 ```r
 params <- game_params(
-  deck_counts = c(curva = 8, recta = 6, te = 4, doble_curva = 3, puente = 3, cruz = 2),
-  cat_points = rep(1, 15),
+  deck_counts = c(curva = 12, recta = 9, te = 5, doble_curva = 4, puente = 4, cruz = 2),
+  cat_points = rep(c(5, 4, 3), each = 5),
   rotation_mandatory = TRUE
 )
 ```
 
 | Parámetro | Valor por defecto | Estado |
 |---|---|---|
-| `deck_counts` | 26 cartas en los 6 tipos de `cards.R` | **Supuesto.** El juego trae 26 cartas, pero el reglamento no dice cuántas hay de cada tipo. |
-| `cat_points` | 15 gatos de 1 punto | **Supuesto.** Cada gato tiene un valor distinto, que el reglamento no detalla. |
+| `deck_counts` | 36 cartas: 12 curvas, 9 rectas, 5 tes, 4 dobles curvas, 4 puentes y 2 cruces | Juego real. Quedan 20 en el mazo después de armar el tablero. |
+| `cat_points` | 15 gatos: 5 de 5, 5 de 4 y 5 de 3 puntos | Juego real. Se barajan al empezar. En solitario no cambia el resultado, porque se cuentan turnos. |
 | `rotation_mandatory` | `TRUE` | Reglamento original. |
 | `corner_elbows` | `TRUE` | Reglamento original. |
 
@@ -43,7 +43,6 @@ params <- game_params(
 - La carta insertada puede orientarse libremente.
 - Si un gato queda conectado a los dos hogares, se usa el primero en el orden del anillo.
 - Si el reparto inicial ya tiene un camino gato–hogar, se reparte de nuevo.
-- Las curvas obligatorias de las esquinas tienen orientación al azar.
 
 ## Políticas
 
@@ -76,7 +75,7 @@ Una política es una lista con `choose_action(state, allow_insert)` y `choose_in
 | Codiciosa | 100 % | 10,6 | 11 | 5 | 15 |
 | Codiciosa sin rotación obligatoria | 100 % | 8,6 | 9 | 6 | 12 |
 
-Permitir dos inserciones por turno ahorra unos dos turnos por partida. Estos números dependen de la composición supuesta del mazo.
+Permitir dos inserciones por turno ahorra unos dos turnos por partida. Estos números y los del banco de pruebas se midieron con el mazo supuesto anterior (26 cartas: 8, 6, 4, 3, 3, 2); falta volver a medir con el mazo real.
 
 ### Banco de pruebas
 

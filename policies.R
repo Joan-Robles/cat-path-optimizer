@@ -17,12 +17,14 @@ pick_best <- function(values) {
 policy_random <- function(p_insert = 0.5) {
   list(
     choose_action = function(state, allow_insert) {
-      if (allow_insert && runif(1) < p_insert) return(list(type = "insert"))
-      list(type = "rotate", cell = sample(seq_len(BOARD_N), 2, replace = TRUE),
-           angle = sample(ROTATION_ANGLES, 1))
+      # Solo giros que cambian la carta: el puente y la cruz no se giran
+      cands <- rotation_candidates(state)
+      if (allow_insert && (runif(1) < p_insert || length(cands) == 0)) return(list(type = "insert"))
+      cands[[sample.int(length(cands), 1L)]]
     },
     choose_insertion = function(state, card) {
-      list(pos = sample(seq_len(RING_N), 1), angle = sample(distinct_rotations(card), 1))
+      angles <- distinct_rotations(card)
+      list(pos = sample.int(RING_N, 1L), angle = angles[sample.int(length(angles), 1L)])
     }
   )
 }

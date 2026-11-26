@@ -21,17 +21,18 @@ RING_N <- 16L
 
 ##########################################
 # Parámetros de la partida
-# deck_counts: cartas de cada tipo de card_types (26 en el juego real)
-# cat_points: puntos de cada carta de gato (15 en el juego real)
+# deck_counts: cartas de cada tipo de card_types (juego real: 36 cartas)
+# cat_points: puntos de cada carta de gato (15 en el juego real: 5 de 5, 5 de 4
+#   y 5 de 3 puntos, en orden aleatorio)
 # rotation_mandatory: TRUE si una de las 2 acciones debe ser una rotación
 #   (reglamento original); FALSE si se puede insertar dos veces
 # corner_elbows: curvas obligatorias en las esquinas superior derecha e
 #   inferior izquierda al preparar la partida
 ##########################################
 
-game_params <- function(deck_counts = c(curva = 8, recta = 6, te = 4,
-                                        doble_curva = 3, puente = 3, cruz = 2),
-                        cat_points = rep(1, 15),
+game_params <- function(deck_counts = c(curva = 12, recta = 9, te = 5,
+                                        doble_curva = 4, puente = 4, cruz = 2),
+                        cat_points = rep(c(5, 4, 3), each = 5),
                         rotation_mandatory = TRUE,
                         corner_elbows = TRUE) {
   if (is.null(names(deck_counts)) || !all(names(deck_counts) %in% names(card_types)))
@@ -197,14 +198,20 @@ new_game <- function(params, n_players = 1L, seed = NULL, max_deals = 100L) {
     deck <- build_deck(params$deck_counts)
     deck <- deck[sample.int(length(deck))]
     board <- array(0L, dim = c(BOARD_N, BOARD_N, N_SIDE, N_SIDE))
-    random_rot <- function(card) rotate_card(card, sample(c(0, 90, 180, 270), 1))
+    # Orientación al azar entre las distintas de cada carta: la recta y la doble
+    # curva tienen 2, el puente y la cruz 1
+    random_rot <- function(card) {
+      angles <- distinct_rotations(card)
+      rotate_card(card, angles[sample.int(length(angles), 1L)])
+    }
 
     cells <- as.matrix(expand.grid(i = seq_len(BOARD_N), j = seq_len(BOARD_N)))
     if (params$corner_elbows) {
-      # Curvas obligatorias en (1, 4) y (4, 1); orientación al azar
+      # Curvas obligatorias en (1, 4) y (4, 1), mirando hacia adentro del
+      # tablero: S-O arriba a la derecha y N-E abajo a la izquierda
       curves <- which(vapply(deck, card_type_of, character(1)) == "curva")[1:2]
-      board[1, BOARD_N, , ] <- random_rot(deck[[curves[1]]])
-      board[BOARD_N, 1, , ] <- random_rot(deck[[curves[2]]])
+      board[1, BOARD_N, , ] <- rotate_card(card_types$curva, 180)
+      board[BOARD_N, 1, , ] <- card_types$curva
       deck <- deck[-curves]
       cells <- cells[!((cells[, 1] == 1 & cells[, 2] == BOARD_N) |
                          (cells[, 1] == BOARD_N & cells[, 2] == 1)), , drop = FALSE]
@@ -217,9 +224,9 @@ new_game <- function(params, n_players = 1L, seed = NULL, max_deals = 100L) {
     cat_deck <- sample(params$cat_points)
     ring_type <- rep("", RING_N)
     ring_points <- rep(NA_real_, RING_N)
-    # Esquema 1 del reglamento: gato arriba de la columna 1 (5), hogar a la
-    # derecha de la fila 1 (9), gato abajo de la columna 4 (13), hogar a la
-    # izquierda de la fila 4 (1)
+    # Gatos arriba de la carta superior izquierda (5) y abajo de la inferior
+    # derecha (13); hogares a la derecha de la superior derecha (9) y a la
+    # izquierda de la inferior izquierda (1). Los puntos de los gatos, al azar
     ring_type[c(1, 9)] <- "home"
     ring_type[c(5, 13)] <- "cat"
     ring_points[c(5, 13)] <- cat_deck[1:2]

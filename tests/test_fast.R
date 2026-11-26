@@ -148,17 +148,17 @@ test_that("a una acción, los valores coinciden con los de policy_greedy", {
 
 test_that("la creencia exacta usa solo las cartas que nadie ha visto", {
   s <- new_game(game_params(), seed = 4)
-  expect_equal(s$n_unknown, 10L)
+  expect_equal(s$n_unknown, 20L)
   fs <- fe_state(s)
-  expect_equal(sum(fs$unk), 10L)
+  expect_equal(sum(fs$unk), 20L)
   expect_length(fs$known, 0)
   d <- draw_card(s)
   s2 <- apply_insertion(d$state, d$card, pos = 5)
   fs2 <- fe_state(s2)
-  expect_equal(s2$n_unknown, 9L)
-  expect_equal(sum(fs2$unk), 9L)
-  expect_equal(fs2$known, type_index(s2$deck[[10]]))
-  expect_equal(sum(fe_state(s2, belief = "mazo")$unk), 10L)
+  expect_equal(s2$n_unknown, 19L)
+  expect_equal(sum(fs2$unk), 19L)
+  expect_equal(fs2$known, type_index(s2$deck[[20]]))
+  expect_equal(sum(fe_state(s2, belief = "mazo")$unk), 20L)
 })
 
 test_that("la búsqueda sobre el turno completo juega partidas válidas", {
