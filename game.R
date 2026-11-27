@@ -24,8 +24,8 @@ RING_N <- 16L
 # deck_counts: cartas de cada tipo de card_types (juego real: 36 cartas)
 # cat_points: puntos de cada carta de gato (15 en el juego real: 5 de 5, 5 de 4
 #   y 5 de 3 puntos, en orden aleatorio)
-# rotation_mandatory: TRUE si una de las 2 acciones debe ser una rotación
-#   (reglamento original); FALSE si se puede insertar dos veces
+# rotation_mandatory: FALSE (juego real) si las 2 acciones pueden ser cualquiera,
+#   también dos inserciones; TRUE (variante) si una debe ser una rotación
 # corner_elbows: curvas obligatorias en las esquinas superior derecha e
 #   inferior izquierda al preparar la partida
 ##########################################
@@ -33,7 +33,7 @@ RING_N <- 16L
 game_params <- function(deck_counts = c(curva = 12, recta = 9, te = 5,
                                         doble_curva = 4, puente = 4, cruz = 2),
                         cat_points = rep(c(5, 4, 3), each = 5),
-                        rotation_mandatory = TRUE,
+                        rotation_mandatory = FALSE,
                         corner_elbows = TRUE) {
   if (is.null(names(deck_counts)) || !all(names(deck_counts) %in% names(card_types)))
     stop("`deck_counts` debe tener nombres de card_types: ", paste(names(card_types), collapse = ", "))

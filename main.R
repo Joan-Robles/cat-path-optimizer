@@ -13,7 +13,7 @@ source("./policies.R")
 params <- game_params(
   deck_counts = c(curva = 12, recta = 9, te = 5, doble_curva = 4, puente = 4, cruz = 2),
   cat_points = rep(c(5, 4, 3), each = 5),
-  rotation_mandatory = TRUE # reglamento original; FALSE = se puede insertar dos veces
+  rotation_mandatory = FALSE # juego real: se puede insertar dos veces; TRUE = variante
 )
 
 # random objs -------------------------------------------------------------

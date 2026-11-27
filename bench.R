@@ -2,10 +2,11 @@
 # Banco de pruebas de políticas en solitario
 #
 # Uso desde la raíz del proyecto:
-#   Rscript bench.R [eval|dev] [oficial|libre] [núcleos]
+#   Rscript bench.R [eval|dev] [oficial|rotacion] [núcleos]
 # - eval: 200 repartos (semillas 5001:5200), para reportar.
 # - dev: 100 repartos (semillas 1001:1100), para ajustar pesos.
-# - oficial: rotation_mandatory = TRUE; libre: FALSE.
+# - oficial: rotation_mandatory = FALSE (juego real, se puede insertar dos veces);
+#   rotacion: TRUE (variante con giro obligatorio).
 #
 # Cada semilla fija el reparto, el orden del mazo y el de los gatos; después
 # de new_game() el motor es determinista, así que todas las políticas juegan
@@ -108,7 +109,7 @@ if (sys.nframe() == 0L) {
   rules <- if (length(args) >= 2) args[2] else "oficial"
   cores <- if (length(args) >= 3) as.integer(args[3]) else parallel::detectCores() - 1L
   bench_setup(getwd())
-  params <- game_params(rotation_mandatory = rules == "oficial")
+  params <- game_params(rotation_mandatory = rules == "rotacion")
   seeds <- if (set == "dev") SEEDS_DEV else SEEDS_EVAL
   t <- system.time(res <- run_bench(params, seeds = seeds, cores = cores))
   cat(sprintf("Conjunto %s, reglas %s: %d partidas en %.0f s\n\n", set, rules, nrow(res), t[["elapsed"]]))
