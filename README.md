@@ -42,17 +42,18 @@ params <- game_params(
 
 - La carta insertada puede orientarse libremente.
 - Si un gato queda conectado a los dos hogares, se usa el primero en el orden del anillo.
-- Si el reparto inicial ya tiene un camino gato–hogar, se reparte de nuevo.
+- Si el reparto inicial ya tiene un camino gato–hogar, se reparte de nuevo. En la práctica no pasa: las curvas de las esquinas les dan la espalda a los dos hogares (0 de 200 000 repartos simulados).
 
 ## Políticas
 
 - `policy_random()`: acciones al azar. Sirve de referencia.
 - `policy_greedy()`: evalúa todas las jugadas de una acción y elige la que más gatos gana de inmediato (puntos, si hay varios jugadores). Desempata por el tamaño de la red conectada a los gatos. Para decidir si inserta, estima el valor esperado sobre las cartas que quedan en el mazo, sin mirar su orden. No usa información oculta.
 
-- `policy_search(horizon, belief, w_reach)`: usa el motor rápido en C++.
+- `policy_search(horizon, belief, w_reach, w_next)`: usa el motor rápido en C++.
   - `horizon = "turno"`: expectimax sobre las acciones que quedan en el turno, con un nodo de azar por cada carta robada (unas 13 000 jugadas evaluadas por turno). `horizon = "accion"` decide una acción a la vez, como la codiciosa.
-  - `belief = "exacta"`: la carta robada sale de las cartas que nadie ha visto. El mazo siempre tiene 10 cartas y las expulsadas van al fondo, así que después de 10 inserciones se conoce el orden de tipos del mazo. `belief = "mazo"` promedia sobre todo el mazo, como la codiciosa.
+  - `belief = "exacta"`: la carta robada sale de las cartas que nadie ha visto. El mazo siempre tiene 20 cartas y las expulsadas van al fondo, así que después de 20 inserciones se conoce el orden de tipos del mazo. `belief = "mazo"` promedia sobre todo el mazo, como la codiciosa.
   - Con `horizon = "accion"` y `belief = "mazo"` da los mismos valores que `policy_greedy()`; solo cambia el desempate al azar.
+  - `w_next` (0 por defecto, menor que 1) suma al final del turno `w_next` por lo que se podría ganar con una sola acción al empezar el turno siguiente. Con 1 o más, dejar una captura lista vale tanto como hacerla y la política la posterga indefinidamente.
 
 Una política es una lista con `choose_action(state, allow_insert)` y `choose_insertion(state, card)`. Para probar una estrategia nueva basta con escribir esas dos funciones. `state$action` dice si es la primera o la segunda acción del turno, y `state$n_unknown` cuántas cartas de arriba del mazo no se han visto.
 
@@ -64,6 +65,42 @@ Una política es una lista con `choose_action(state, allow_insert)` y `choose_in
 - La conectividad usa union-find sobre los 64 nodos (celda, lado).
 - La primera compilación tarda unos 30 s; queda en `.rcpp_cache/` y los procesos siguientes la reutilizan.
 - En Windows hace falta Rtools. Si `make` no está en el PATH, `load_fast_engine()` usa el de `RTOOLS45_HOME` o `RTOOLS44_HOME` (R 4.6 compila con el Rtools 4.4 de `C:/RBuildTools/4.4`).
+
+## Juego web
+
+`web/index.html` es una página independiente para jugar contra la máquina, con las reglas portadas a JavaScript y marcador de puntos por jugador. Variante de la web: las dos primeras cartas del mazo están a la vista de los dos jugadores.
+
+Niveles de la máquina:
+
+- **Piensa en tu respuesta** (por defecto): enumera los estados finales distintos de su turno, estima para cada uno lo mejor que podría sumar el rival con una acción, y a los más prometedores les calcula la mejor respuesta del rival con sus dos acciones. Elige el que maximiza sus puntos menos los puntos esperados del rival. Las cartas que el rival verá después y la máquina todavía no, las promedia según lo que queda en el mazo. Piensa unos 0,7 s más el filtro inicial.
+- **Busca el turno completo:** expectimax sobre las dos acciones del turno, sin mirar al rival.
+- **Una acción a la vez:** como la codiciosa.
+
+En 34 partidas de la máquina nueva contra "Busca el turno completo", alternando quién empieza, la nueva ganó 30, empató 2 y perdió 2, con 14 puntos más de media (de 60 en juego). Tarda alrededor de 1,3 s por decisión (máximo 3 s); la anterior, menos de 0,1 s.
+
+## Espacio de jugadas y posiciones
+
+Medido con el motor de la web sobre 47 posiciones de partidas reales, con las dos cartas a insertar conocidas:
+
+| Por turno (2 acciones) | Promedio |
+|---|---|
+| Secuencias contando todo (32 giros y 64 inserciones por acción) | 9 216 |
+| Secuencias sin acciones que no cambian nada (giros de cartas simétricas y orientaciones repetidas al insertar) | 4 003 |
+| Estados finales distintos | 2 600 a 2 800 |
+| Estados finales que ganan algún gato | ≈ 300 |
+
+- Por acción hay unos 21 giros distintos (de 32) y 40 inserciones distintas (de 64).
+- Lo que sobra al pasar de secuencias a estados finales son los giros que se deshacen (≈ 15 por turno), los pares de giros en celdas distintas que dan lo mismo en cualquier orden (≈ 190) y las inserciones seguidas de un giro que equivalen a insertar con otra orientación. Girar y deshacer queda como un único "turno nulo": es legal y puede servir para no dejarle un camino al rival.
+- Insertar dos veces por la misma fila o columna casi nunca es redundante: si se inserta por arriba y luego por abajo, la columna queda igual salvo la carta de un extremo, que se cambia por la nueva, y eso no se logra con una sola acción.
+
+Posiciones posibles (tablero, orientaciones, las 2 cartas visibles del mazo y puntos de los gatos), contando las simetrías del tablero. Las reflexiones no cuentan: invierten el sentido horario en que avanzan hogares y gatos.
+
+| | Sin simetría | Con simetría |
+|---|---|---|
+| Inicio (14 casillas libres; esquinas, hogares y gatos fijos). La única simetría es el giro de 180°. | ≈ 2,0 × 10¹⁸ | ≈ 1,0 × 10¹⁸ |
+| Cualquier momento (16 casillas, 2 hogares y 2 gatos en cualquier lugar del anillo). Simetrías: giros de 90°, 180° y 270°. | ≈ 3,2 × 10²⁴ | ≈ 8,0 × 10²³ |
+
+Son demasiadas para guardar la mejor jugada de cada una: las políticas calculan cada turno sobre la marcha.
 
 ## Resultados con los parámetros por defecto
 
@@ -102,6 +139,17 @@ Sin rotación obligatoria, que es la regla real (en esas corridas se llamaba "li
 - Con 15 partidas en paralelo, la codiciosa tarda de 13 a 25 s por partida y la búsqueda por turno alrededor de 1 s.
 - Antes del cambio de regla, cuando un giro de 180° costaba una acción, las cifras eran 11,1 y 8,5 turnos (CSV con sufijo `_giro180` en `results/`).
 
+### Mirar el turno siguiente (`w_next`)
+
+Con el mazo real y las reglas reales (dos inserciones permitidas):
+
+| Conjunto | `turno` (w_next = 0) | `w_next = 0,5` | Diferencia pareada (IC 95 %) | Tiempo por partida |
+|---|---|---|---|---|
+| Desarrollo, 100 repartos (para elegir el peso; también se probaron 0,25 y 0,75) | 8,05 | 7,71 | −0,34 (−0,56 a −0,11) | 2 s → 15 s |
+| Evaluación, 200 repartos | 7,78 | 7,62 | −0,15 (−0,33 a 0,03), p = 0,10 | 0,5 s → 13 s |
+
+La mejora en desarrollo no se confirma con claridad en evaluación y cuesta 25 veces más tiempo, así que queda como opción y no como valor por defecto.
+
 ## Uso
 
 ```r
@@ -139,5 +187,6 @@ Rscript -e 'testthat::test_file("tests/test_fast.R")'
 | `src/engine.cpp` | Motor rápido en C++: capturas, inserción y búsqueda. |
 | `bench.R` | Banco de pruebas pareado de políticas en solitario. |
 | `main.R` | Ejemplo de uso y comparación de políticas. |
+| `web/index.html` | Juego web contra la máquina (reglas, búsqueda y animaciones en JavaScript). |
 | `tests/test_game.R` | Pruebas del motor. |
 | `tests/test_fast.R` | Equivalencia del motor rápido con el motor en R. |

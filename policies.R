@@ -134,14 +134,21 @@ policy_greedy <- function(consider_insert = TRUE) {
 # - El valor de una jugada es lo ganado en el turno (gatos en solitario,
 #   puntos con varios jugadores) más w_reach por el alcance de la red
 #   conectada a los gatos al final.
+# - w_next > 0 suma, al final del horizonte, w_next por lo que se podría
+#   ganar con una sola acción al empezar el turno siguiente (giros, e
+#   inserción si la carta de arriba ya se conoce): premia dejar capturas
+#   listas en vez de mirar solo el turno actual. Tiene que ser menor que 1:
+#   con 1 o más, dejar una captura lista vale tanto como hacerla y la
+#   política la posterga indefinidamente.
 # Con horizon = "accion" y belief = "mazo" los valores coinciden con los de
 # policy_greedy().
 ##########################################
 
 policy_search <- function(horizon = c("turno", "accion"), belief = c("exacta", "mazo"),
-                          w_reach = 0.001) {
+                          w_reach = 0.001, w_next = 0) {
   horizon <- match.arg(horizon)
   belief <- match.arg(belief)
+  if (w_next < 0 || w_next >= 1) stop("`w_next` debe estar en [0, 1).")
   actions_left <- function(state) {
     if (horizon == "accion" || is.null(state$action)) 1L else 3L - state$action
   }
@@ -152,7 +159,7 @@ policy_search <- function(horizon = c("turno", "accion"), belief = c("exacta", "
       ch <- fe_children(fs$codes, fs$ring, fs$pts, fs$cat_deck, fs$to_win, fs$unk, fs$known,
                         left = actions_left(state), can_insert = allow_insert,
                         mandatory = state$params$rotation_mandatory,
-                        use_points = fs$use_points, w_reach = w_reach)
+                        use_points = fs$use_points, w_reach = w_reach, w_next = w_next)
       k <- pick_best(ch$rot[, 3])
       if (allow_insert && ch$ins_ev > ch$rot[k, 3] + 1e-9) return(list(type = "insert"))
       cell <- ch$rot[k, 1] - 1
@@ -164,7 +171,7 @@ policy_search <- function(horizon = c("turno", "accion"), belief = c("exacta", "
       m <- fe_insertions(fs$codes, fs$ring, fs$pts, fs$cat_deck, fs$to_win, fs$unk, fs$known,
                          code = card_code(card), left = actions_left(state),
                          mandatory = state$params$rotation_mandatory,
-                         use_points = fs$use_points, w_reach = w_reach)
+                         use_points = fs$use_points, w_reach = w_reach, w_next = w_next)
       k <- pick_best(m[, 3])
       list(pos = m[k, 1], angle = 90 * m[k, 2])
     }

@@ -37,6 +37,7 @@ struct Ctx {
   bool mandatory;
   bool use_points;
   double w_reach;
+  double w_next;           // peso de lo que queda listo para el turno siguiente
 };
 
 static inline int rot_code(int c, int q) { return (c / 4) * 4 + ((c % 4) + q) % 4; }
@@ -229,6 +230,49 @@ static inline double gain_of(int cats, double points, const Ctx &ctx) {
   return ctx.use_points ? points : (double) cats;
 }
 
+// Lo que se puede ganar con una sola acción al empezar el turno siguiente: los giros y, si la carta de
+// arriba ya se conoce, su inserción. Mide qué deja "listo" el tablero sin pagar el costo de buscar
+// todo el turno siguiente.
+static double next_potential(const St &s, const Ctx &ctx) {
+  double best = 0;
+  int cats, comp[64], size[64]; double points;
+  for (int k = 0; k < 16; k++) {
+    int qs[2]; int nq = distinct_turns(s.codes[k], true, qs);
+    for (int a = 0; a < nq; a++) {
+      St s2 = s;
+      s2.codes[k] = rot_code(s.codes[k], qs[a]);
+      resolve(s2, ctx, cats, points, comp, size);
+      double g = gain_of(cats, points, ctx);
+      if (g > best) best = g;
+    }
+  }
+  int total_unk = 0;
+  for (int t = 0; t < N_TYPES; t++) total_unk += s.unk[t];
+  if (total_unk == 0 && !s.known.empty()) {
+    St s1 = s;
+    int c = s1.known[0] * 4;
+    s1.known.erase(s1.known.begin());
+    int qs[4]; int nq = distinct_turns(c, false, qs);
+    for (int a = 0; a < nq; a++) for (int p = 0; p < 16; p++) {
+      St s2 = s1;
+      int out = insert_code(s2.codes, rot_code(c, qs[a]), p);
+      s2.known.push_back(out / 4);
+      resolve(s2, ctx, cats, points, comp, size);
+      double g = gain_of(cats, points, ctx);
+      if (g > best) best = g;
+    }
+  }
+  return best;
+}
+
+// Valor al terminar el horizonte de búsqueda: desempate por alcance y, si w_next > 0, lo que queda listo
+static inline double leaf_value(const St &s, const int *comp, const int *size, const Ctx &ctx) {
+  if (s.to_win <= 0) return 0;
+  double v = ctx.w_reach * cat_reach(s, comp, size);
+  if (ctx.w_next > 0) v += ctx.w_next * next_potential(s, ctx);
+  return v;
+}
+
 // Valor de rotar la celda k q cuartos de vuelta y seguir
 static double rotation_value(const St &s, int k, int q, int left, bool can_insert, const Ctx &ctx) {
   St s2 = s;
@@ -236,7 +280,7 @@ static double rotation_value(const St &s, int k, int q, int left, bool can_inser
   int cats, comp[64], size[64]; double points;
   resolve(s2, ctx, cats, points, comp, size);
   double g = gain_of(cats, points, ctx);
-  if (left <= 1 || s2.to_win <= 0) return g + (s2.to_win > 0 ? ctx.w_reach * cat_reach(s2, comp, size) : 0);
+  if (left <= 1 || s2.to_win <= 0) return g + leaf_value(s2, comp, size, ctx);
   return g + value(s2, left - 1, can_insert, ctx);
 }
 
@@ -248,7 +292,7 @@ static double insertion_value(const St &s, int c, int p, int left, bool can_inse
   int cats, comp[64], size[64]; double points;
   resolve(s2, ctx, cats, points, comp, size);
   double g = gain_of(cats, points, ctx);
-  if (left <= 1 || s2.to_win <= 0) return g + (s2.to_win > 0 ? ctx.w_reach * cat_reach(s2, comp, size) : 0);
+  if (left <= 1 || s2.to_win <= 0) return g + leaf_value(s2, comp, size, ctx);
   return g + value(s2, left - 1, can_insert_after, ctx);
 }
 
@@ -308,10 +352,12 @@ static St make_state(IntegerVector codes, IntegerVector ring, NumericVector pts,
   return s;
 }
 
-static Ctx make_ctx(NumericVector cat_deck, bool mandatory, bool use_points, double w_reach) {
+static Ctx make_ctx(NumericVector cat_deck, bool mandatory, bool use_points, double w_reach,
+                    double w_next = 0) {
   Ctx ctx;
   ctx.cat_deck.assign(cat_deck.begin(), cat_deck.end());
   ctx.mandatory = mandatory; ctx.use_points = use_points; ctx.w_reach = w_reach;
+  ctx.w_next = w_next;
   return ctx;
 }
 
@@ -364,9 +410,10 @@ List fe_insert(IntegerVector codes, int code, int pos) {
 // [[Rcpp::export]]
 List fe_children(IntegerVector codes, IntegerVector ring, NumericVector pts,
                  NumericVector cat_deck, int to_win, IntegerVector unk, IntegerVector known,
-                 int left, bool can_insert, bool mandatory, bool use_points, double w_reach) {
+                 int left, bool can_insert, bool mandatory, bool use_points, double w_reach,
+                 double w_next = 0) {
   St s = make_state(codes, ring, pts, to_win, unk, known);
-  Ctx ctx = make_ctx(cat_deck, mandatory, use_points, w_reach);
+  Ctx ctx = make_ctx(cat_deck, mandatory, use_points, w_reach, w_next);
   std::vector<double> rk, rq, rv;
   for (int k = 0; k < 16; k++) {
     int qs[2]; int nq = distinct_turns(s.codes[k], true, qs);
@@ -387,9 +434,10 @@ List fe_children(IntegerVector codes, IntegerVector ring, NumericVector pts,
 // [[Rcpp::export]]
 NumericMatrix fe_insertions(IntegerVector codes, IntegerVector ring, NumericVector pts,
                             NumericVector cat_deck, int to_win, IntegerVector unk, IntegerVector known,
-                            int code, int left, bool mandatory, bool use_points, double w_reach) {
+                            int code, int left, bool mandatory, bool use_points, double w_reach,
+                            double w_next = 0) {
   St s = make_state(codes, ring, pts, to_win, unk, known);
-  Ctx ctx = make_ctx(cat_deck, mandatory, use_points, w_reach);
+  Ctx ctx = make_ctx(cat_deck, mandatory, use_points, w_reach, w_next);
   int qs[4]; int nq = distinct_turns(code, false, qs);
   NumericMatrix out(nq * 16, 3);
   int r = 0;

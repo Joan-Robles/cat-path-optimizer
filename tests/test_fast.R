@@ -169,3 +169,27 @@ test_that("la búsqueda sobre el turno completo juega partidas válidas", {
     expect_equal(res$scores, sum(1:15))
   }
 })
+
+test_that("w_next suma lo que queda listo para el turno siguiente", {
+  expect_error(policy_search(w_next = 1), "w_next")
+  # Gato en 5 y hogar en 1 por la columna 1; la carta (3, 1) está girada y un solo giro cierra el camino
+  b <- array(0L, dim = c(4, 4, 4, 4))
+  for (i in 1:4) for (j in 1:4) b[i, j, , ] <- card_types$puente
+  for (i in 1:2) b[i, 1, , ] <- card_types$recta
+  b[3, 1, , ] <- rotate_card(card_types$recta, 90)
+  b[4, 1, , ] <- rotate_card(card_types$curva, 270)
+  b[2, 3, , ] <- card_types$curva  # se puede girar sin tocar el camino
+  ring <- rep(0L, 16); ring[1] <- 2L; ring[5] <- 1L; ring[9] <- 2L; ring[13] <- 1L
+  pts <- rep(NA_real_, 16); pts[c(5, 13)] <- 1
+  args <- list(board_codes(b), ring, pts, c(1, 1), 13L, rep(0L, 6), integer(0),
+               left = 1L, can_insert = FALSE, mandatory = FALSE, use_points = FALSE, w_reach = 0)
+  base <- do.call(fe_children, args)$rot
+  con <- do.call(fe_children, c(args, w_next = 0.5))$rot
+  # Girar la carta (3, 1) captura ahora. Girar la curva de (2, 3) deja la captura lista y vale 0,5
+  # más; los giros que rompen la columna no ganan nada
+  k31 <- which(base[, 1] == 9)
+  expect_true(all(base[k31, 3] == 1))
+  otros <- setdiff(seq_len(nrow(base)), k31)
+  expect_true(all(con[otros, 3] - base[otros, 3] <= 0.5 + 1e-9))
+  expect_true(any(abs(con[otros, 3] - base[otros, 3] - 0.5) < 1e-9))
+})
