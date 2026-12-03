@@ -9,12 +9,11 @@ source("./game.R")
 source("./policies.R")
 
 # Parámetros del juego ----------------------------------------------------
-# La composición del mazo y los puntos de los gatos son supuestos: el
-# reglamento no los trae. Reemplazar por el conteo de las cartas reales.
+# Composición real del mazo (36 cartas) y puntos reales de los gatos.
 params <- game_params(
-  deck_counts = c(curva = 8, recta = 6, te = 4, doble_curva = 3, puente = 3, cruz = 2),
-  cat_points = rep(1, 15),
-  rotation_mandatory = TRUE # reglamento original; FALSE = se puede insertar dos veces
+  deck_counts = c(curva = 12, recta = 9, te = 5, doble_curva = 4, puente = 4, cruz = 2),
+  cat_points = rep(c(5, 4, 3), each = 5),
+  rotation_mandatory = FALSE # juego real: se puede insertar dos veces; TRUE = variante
 )
 
 # random objs -------------------------------------------------------------

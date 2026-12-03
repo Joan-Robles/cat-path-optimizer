@@ -1,3 +1,7 @@
+<!DOCTYPE html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>No sin mi gato</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -25,13 +29,15 @@
   --tube-rim: #085041; --tube: #5DCAA5; --cat: #F0997B; --home: #EFA43A;
   --lane: #6B5520; --sel: #5DCAA5; --you: #5DCAA5; --cpu: #F0997B; color-scheme: dark }
 * { box-sizing: border-box }
+[hidden] { display: none !important }
+html, body { margin: 0 }
 body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 32px }
 .wrap { max-width: 1040px; margin: 0 auto; display: grid; gap: 20px }
 header h1 { font-family: var(--font-display); font-weight: 600; font-size: 30px; margin: 0; letter-spacing: .2px }
 header p { margin: 2px 0 0; color: var(--muted) }
 .game { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: start }
-@media (max-width: 820px) { .game { grid-template-columns: minmax(0, 1fr) } .board { justify-self: center } }
+@media (max-width: 820px) { .game { grid-template-columns: minmax(0, 1fr) } .board-wrap { justify-self: center } }
 .board { display: grid; grid-template-columns: var(--ring) repeat(4, var(--cell)) var(--ring);
   grid-template-rows: var(--ring) repeat(4, var(--cell)) var(--ring); gap: 4px }
 .cell { padding: 0; border: 0; background: none; border-radius: 8px; cursor: pointer; position: relative; display: block }
@@ -50,8 +56,12 @@ header p { margin: 2px 0 0; color: var(--muted) }
   border: 1px solid var(--line); border-radius: 9px; min-width: 18px; padding: 0 4px; text-align: center }
 .slot.target { cursor: pointer; background: color-mix(in srgb, var(--lane) 55%, transparent) }
 .slot.target:hover { background: var(--lane) }
-.slot.caught { animation: pop 700ms ease-out }
-@keyframes pop { 0% { transform: scale(1.35) } 100% { transform: scale(1) } }
+.board-wrap { position: relative }
+.fx { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none }
+.fx .trail { fill: none; stroke: #000; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round }
+.fx .trail-halo { fill: none; stroke: var(--surface); stroke-opacity: .7; stroke-width: 11; stroke-linecap: round; stroke-linejoin: round }
+@media (prefers-reduced-motion: no-preference) { .slot.born > svg { animation: born 1000ms ease-out both } }
+@keyframes born { 0% { transform: scale(.2); opacity: 0 } 60% { transform: scale(1.15); opacity: 1 } 100% { transform: scale(1) } }
 .slot .arrow { position: absolute; inset: 0; display: grid; place-items: center; font: 600 18px var(--font-body); color: var(--ink); opacity: .75; pointer-events: none }
 .side { display: grid; gap: 16px; min-width: 0 }
 .scores { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
@@ -93,7 +103,10 @@ header p { margin: 2px 0 0; color: var(--muted) }
     <p>Gira e inserta cartas de canaleta para llevar los gatos a un hogar. Juegas contra la máquina.</p>
   </header>
   <div class="game">
-    <div class="board" id="board" aria-label="Tablero"></div>
+    <div class="board-wrap">
+      <div class="board" id="board" aria-label="Tablero"></div>
+      <svg class="fx" id="fx" aria-hidden="true"></svg>
+    </div>
     <div class="side">
       <div class="scores" id="scores"></div>
       <div class="status" id="status"></div>
@@ -106,8 +119,8 @@ header p { margin: 2px 0 0; color: var(--muted) }
       </div>
       <div class="settings">
         <label>Empieza <select id="set-first"><option value="0">Tú</option><option value="1">La máquina</option></select></label>
-        <label>Máquina <select id="set-level"><option value="turno">Busca el turno completo</option><option value="accion">Una acción a la vez</option></select></label>
-        <label><input type="checkbox" id="set-mand" checked> Una acción debe ser rotación</label>
+        <label>Máquina <select id="set-level"><option value="rival">Piensa en tu respuesta</option><option value="turno">Busca el turno completo</option><option value="accion">Una acción a la vez</option></select></label>
+        <label><input type="checkbox" id="set-mand"> Variante: una acción debe ser un giro</label>
         <button class="btn" id="btn-new">Nueva partida</button>
       </div>
     </div>
@@ -117,6 +130,8 @@ header p { margin: 2px 0 0; color: var(--muted) }
 <script>
 // ---------- Cartas: mismas matrices que cards.R (lados 0=N, 1=E, 2=S, 3=O) ----------
 const TYPES = ["Curva", "Recta", "Te", "Doble curva", "Puente", "Cruz"];
+// Nombre con artículo: el puente es masculino
+const withArt = (t, def) => (t === 4 ? (def ? "el " : "un ") : (def ? "la " : "una ")) + TYPES[t].toLowerCase();
 const BASE = [
   [[1,1,0,0],[1,1,0,0],[0,0,1,0],[0,0,0,1]],
   [[1,0,1,0],[0,1,0,0],[1,0,1,0],[0,0,0,1]],
@@ -125,9 +140,10 @@ const BASE = [
   [[1,0,1,0],[0,1,0,1],[1,0,1,0],[0,1,0,1]],
   [[1,1,1,1],[1,1,1,1],[1,1,1,1],[1,1,1,1]]
 ];
-// Supuestos, igual que game_params(): el reglamento no trae el reparto ni los puntos
-const DECK_COUNTS = [8, 6, 4, 3, 3, 2];
-const CAT_POINTS = Array(15).fill(1);
+// Juego real, igual que game_params(): 36 cartas
+const DECK_COUNTS = [12, 9, 5, 4, 4, 2];
+// Juego real: 5 gatos de 5 puntos, 5 de 4 y 5 de 3, barajados
+const CAT_POINTS = [5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3];
 // Variante: las dos primeras cartas del mazo están a la vista de ambos jugadores
 const VISIBLE = 2;
 const W_REACH = 0.001;
@@ -167,46 +183,67 @@ const nextFree = (ring, from) => { let p = from; for (let s = 0; s < 16; s++) { 
 const par = new Int8Array(64);
 const find = x => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
 const unite = (a, b) => { a = find(a); b = find(b); if (a !== b) par[a] = b; };
-function comps(codes) {
+// LAB[c][a]: el lado más bajo de la carta c unido al lado a (a si está cerrado). Con esto cada carta
+// necesita a lo sumo 3 uniones, en vez de una por cada par de lados conectados
+const LAB = OPEN.map((o, c) => [0, 1, 2, 3].map(a => { for (let b = 0; b < a; b++) if (PAIRS[c].some(([x, y]) => x === b && y === a)) return b; return a; }));
+// Deja en `par` las componentes del tablero
+function link(codes) {
   for (let i = 0; i < 64; i++) par[i] = i;
-  for (let k = 0; k < 16; k++) for (const [a, b] of PAIRS[codes[k]]) unite(k * 4 + a, k * 4 + b);
+  for (let k = 0; k < 16; k++) { const l = LAB[codes[k]], n = k * 4; for (let a = 1; a < 4; a++) if (l[a] !== a) unite(n + a, n + l[a]); }
   for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { const k = i * 4 + j; if (OPEN[codes[k]][1] && OPEN[codes[k + 1]][3]) unite(k * 4 + 1, (k + 1) * 4 + 3); }
   for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) { const k = i * 4 + j; if (OPEN[codes[k]][2] && OPEN[codes[k + 4]][0]) unite(k * 4 + 2, (k + 4) * 4); }
+}
+function comps(codes) {
+  link(codes);
   const root = new Int8Array(64);
   for (let i = 0; i < 64; i++) root[i] = find(i);
   return root;
 }
-const entry = (codes, p) => { const [i, j, s] = RCS[p], k = i * 4 + j; return OPEN[codes[k]][s] ? k * 4 + s : -1; };
+const ENTRY_K = RCS.map(([i, j]) => i * 4 + j), ENTRY_S = RCS.map(x => x[2]);
+const entry = (codes, p) => { const k = ENTRY_K[p], s = ENTRY_S[p]; return OPEN[codes[k]][s] ? k * 4 + s : -1; };
+// Pares gato-hogar conectados. root: componentes de comps(); si es null, usa las que dejó link()
 function pairsOf(st, root) {
   const out = [];
   for (let c = 0; c < 16; c++) {
     if (st.ring[c] !== 1) continue;
     const e = entry(st.codes, c); if (e < 0) continue;
+    const re = root ? root[e] : find(e);
     for (let h = 0; h < 16; h++) {
       if (st.ring[h] !== 2) continue;
       const eh = entry(st.codes, h);
-      if (eh >= 0 && root[eh] === root[e]) { out.push([c, h]); break; }
+      if (eh >= 0 && (root ? root[eh] : find(eh)) === re) { out.push([c, h]); break; }
     }
   }
   return out;
 }
-// Igual que resolve_captures(): se ganan todos los gatos conectados, avanzan los hogares, entran gatos y se repite
-function resolve(st, onCap) {
+// Un paso de resolve_captures(): se ganan todos los gatos conectados, avanzan los hogares y entran gatos.
+// Devuelve null si no hay capturas; si no, lo que pasó (para animarlo)
+// Posiciones del anillo capturadas en las jugadas exploradas desde que se puso en 0: dice si un gato nuevo
+// se puede ganar en la acción siguiente (solo entonces importa su valor)
+let CAPMASK = 0;
+function resolveStep(st) {
+  link(st.codes);
+  const pr = pairsOf(st, null);
+  if (!pr.length) return null;
   let cats = 0, pts = 0;
-  for (;;) {
-    const pr = pairsOf(st, comps(st.codes));
-    if (!pr.length) return { cats, pts };
-    for (const [c, h] of pr) { cats++; pts += st.pts[c]; if (onCap) onCap(c, h, st.pts[c]); st.ring[c] = 0; st.pts[c] = 0; }
-    const hn = pr.map(x => x[1]);
-    for (let r = 0; r < pr.length; r++) {
-      const h = hn[r];
-      st.ring[h] = 0;
-      const nh = nextFree(st.ring, h);
-      st.ring[nh] = 2;
-      for (let i = 0; i < hn.length; i++) if (hn[i] === h) hn[i] = nh;
-      if (st.catIdx < st.catDeck.length) { const nc = nextFree(st.ring, pr[r][0]); st.ring[nc] = 1; st.pts[nc] = st.catDeck[st.catIdx++]; if (onCap) onCap(-1, nc, 0); }
-    }
+  for (const [c] of pr) { cats++; pts += st.pts[c]; CAPMASK |= 1 << c; st.ring[c] = 0; st.pts[c] = 0; }
+  const hn = pr.map(x => x[1]), moves = [], born = [];
+  for (let r = 0; r < pr.length; r++) {
+    const h = hn[r];
+    st.ring[h] = 0;
+    const nh = nextFree(st.ring, h);
+    st.ring[nh] = 2; moves.push([h, nh]);
+    for (let i = 0; i < hn.length; i++) if (hn[i] === h) hn[i] = nh;
+    // En la búsqueda, st.mo es el promedio de los gatos cuyo valor sigue sin conocerse
+    if (st.catIdx < st.catDeck.length) { const nc = nextFree(st.ring, pr[r][0]); st.ring[nc] = 1; st.pts[nc] = st.mo !== undefined ? st.mo : st.catDeck[st.catIdx]; st.catIdx++; born.push(nc); }
   }
+  return { cats, pts, moves, born };
+}
+// Se repite mientras haya caminos (reacciones en cadena)
+function resolve(st) {
+  let cats = 0, pts = 0, born = 0;
+  for (let r; (r = resolveStep(st)); ) { cats += r.cats; pts += r.pts; for (const b of r.born) born |= 1 << b; }
+  return { cats, pts, born };
 }
 function reach(st) {
   const root = comps(st.codes), size = new Int8Array(64);
@@ -232,15 +269,17 @@ const posName = p => { const g = p >> 2, k = p & 3;
 
 // ---------- Partida ----------
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const rand4 = () => Math.floor(Math.random() * 4);
+// Orientación al azar entre las distintas de la carta (la recta y la doble curva tienen 2, el puente y la cruz 1)
+const randRot = c => { const qs = distinctQs(c); return rot(c, qs[Math.floor(Math.random() * qs.length)]); };
 function newGame(first, mand, level) {
   for (;;) {
     const deck = shuffle(DECK_COUNTS.flatMap((n, t) => Array(n).fill(t * 4)));
     const codes = Array(16);
     const c1 = deck.indexOf(0); deck.splice(c1, 1);
     const c2 = deck.indexOf(0); deck.splice(c2, 1);
-    codes[3] = rot(0, rand4()); codes[12] = rot(0, rand4());
-    for (let k = 0; k < 16; k++) if (k !== 3 && k !== 12) codes[k] = rot(deck.shift(), rand4());
+    // Curvas de las esquinas mirando hacia adentro: S-O arriba a la derecha, N-E abajo a la izquierda
+    codes[3] = rot(0, 2); codes[12] = 0;
+    for (let k = 0; k < 16; k++) if (k !== 3 && k !== 12) codes[k] = randRot(deck.shift());
     const catDeck = shuffle(CAT_POINTS.slice());
     const ring = Array(16).fill(0), pts = Array(16).fill(0);
     ring[0] = ring[8] = 2; ring[4] = ring[12] = 1; pts[4] = catDeck[0]; pts[12] = catDeck[1];
@@ -260,11 +299,43 @@ function toSearch(G) {
   const vis = Math.min(VISIBLE, G.deck.length), cut = Math.max(vis, G.nUnknown);
   const unk = [0, 0, 0, 0, 0, 0];
   for (const c of G.deck.slice(vis, cut)) unk[c >> 2]++;
+  // Valores distintos de los gatos por salir y cuántos hay de cada uno: es público; su orden no
+  const cv = [...new Set(rem)].sort((a, b) => a - b), cc = cv.map(v => rem.filter(x => x === v).length);
   return { codes: G.codes.slice(), ring: G.ring.slice(), pts: G.pts.slice(), catDeck: rem.map(() => mean), catIdx: 0,
-    toWin: G.nCats - G.cats[0] - G.cats[1],
+    toWin: G.nCats - G.cats[0] - G.cats[1], cv, cc, cn: rem.length, cs: rem.reduce((a, b) => a + b, 0), mo: undefined,
     b: { front: G.deck.slice(0, vis).map(c => c >> 2), unk, known: G.deck.slice(cut).map(c => c >> 2) } };
 }
-const clone = s => ({ codes: s.codes.slice(), ring: s.ring.slice(), pts: s.pts.slice(), catDeck: s.catDeck, catIdx: s.catIdx, toWin: s.toWin, b: s.b });
+const clone = s => ({ codes: s.codes.slice(), ring: s.ring.slice(), pts: s.pts.slice(), catDeck: s.catDeck, catIdx: s.catIdx, toWin: s.toWin,
+  cv: s.cv, cc: s.cc, cn: s.cn, cs: s.cs, mo: s.mo, b: s.b });
+// Estados en que los gatos nuevos `rel` (máscara de posiciones) toman cada valor posible, con su probabilidad.
+// Los valores se asignan sin reemplazo; los gatos que sigan saliendo valen el promedio de los que quedan
+function assignValues(s, rel) {
+  if (!rel) return [{ st: s, p: 1 }];
+  let nc = 0; while (!((rel >> nc) & 1)) nc++;
+  const rest = rel & (rel - 1), out = [];
+  for (let i = 0; i < s.cv.length; i++) {
+    if (!s.cc[i]) continue;
+    const p = s.cc[i] / s.cn, s2 = clone(s);
+    s2.pts[nc] = s.cv[i]; s2.cc = s.cc.slice(); s2.cc[i]--; s2.cn--; s2.cs -= s.cv[i]; s2.mo = s2.cn > 0 ? s2.cs / s2.cn : 0;
+    for (const x of assignValues(s2, rest)) out.push({ st: x.st, p: p * x.p });
+  }
+  return out;
+}
+const distinctVals = s => s.cc.reduce((n, c) => n + (c > 0 ? 1 : 0), 0);
+let ADAPTIVE = true;
+// Valor de seguir el turno después de una acción que hizo entrar los gatos `born`. Si alguno se puede ganar
+// en lo que queda del turno, su valor se conocerá antes de decidir: se promedia el mejor valor de la
+// continuación sobre sus valores posibles (E[max]) en vez de darle el promedio (max E)
+function cont(s, left, canIns, mand, born) {
+  if (!ADAPTIVE || left === 0 || s.toWin <= 0 || !born || distinctVals(s) <= 1) return V(s, left, canIns, mand);
+  const saved = CAPMASK; CAPMASK = 0;
+  const vMean = V(s, left, canIns, mand);
+  const rel = born & CAPMASK; CAPMASK |= saved;
+  if (!rel) return vMean;
+  let ev = 0;
+  for (const a of assignValues(s, rel)) ev += a.p * V(a.st, left, canIns, mand);
+  return ev;
+}
 function outcomes(b) {
   if (b.front.length) return [{ t: b.front[0], p: 1, b: { front: b.front.slice(1), unk: b.unk, known: b.known } }];
   const U = b.unk.reduce((x, y) => x + y, 0);
@@ -276,7 +347,7 @@ function rotValues(s, left, canIns, mand) {
   for (let k = 0; k < 16; k++) for (const q of rotQs(s.codes[k])) {
     const s2 = clone(s); s2.codes[k] = rot(s.codes[k], q);
     const r = resolve(s2); s2.toWin -= r.cats;
-    out.push({ k, q, v: r.pts + V(s2, left - 1, canIns, mand) });
+    out.push({ k, q, v: r.pts + cont(s2, left - 1, canIns, mand, r.born) });
   }
   return out;
 }
@@ -286,7 +357,7 @@ function insValues(s, code, left, canAfter, b, mand) {
     const s2 = clone(s);
     const ex = insert(s2.codes, p, rot(code, q)); s2.b = { front: b.front, unk: b.unk, known: b.known.concat([ex >> 2]) };
     const r = resolve(s2); s2.toWin -= r.cats;
-    out.push({ p, q, v: r.pts + V(s2, left - 1, canAfter, mand) });
+    out.push({ p, q, v: r.pts + cont(s2, left - 1, canAfter, mand, r.born) });
   }
   return out;
 }
@@ -303,27 +374,171 @@ function V(s, left, canIns, mand) {
   return best;
 }
 const pickBest = arr => { const m = Math.max(...arr.map(x => x.v)); const c = arr.filter(x => x.v >= m - 1e-9); return c[Math.floor(Math.random() * c.length)]; };
-const leftFor = G => G.level === "turno" ? 3 - G.action : 1;
+const leftFor = G => G.level === "accion" ? 1 : 3 - G.action;
 function aiAction(G) {
+  if (G.level === "rival") return rivalPlan(G, -1).first;
   const s = toSearch(G), left = leftFor(G), canIns = !(G.mand && G.usedInsert);
   const best = pickBest(rotValues(s, left, canIns, G.mand));
   if (canIns && insEV(s, left, !G.mand, G.mand) > best.v + 1e-9) return { type: "insert" };
   return { type: "rotate", k: best.k, q: best.q };
 }
 function aiInsertion(G, code) {
+  if (G.level === "rival") { const f = rivalPlan(G, code).first; return { p: f.p, q: (f.q - (code & 3) + 4) & 3 }; }
   const s = toSearch(G);
   return pickBest(insValues(s, code, leftFor(G), !G.mand, s.b, G.mand));
 }
 
+// ---------- Máquina que piensa en la respuesta del rival ----------
+// 1) Enumera las secuencias de acciones que le quedan en el turno y se queda con los estados finales
+//    distintos: así descarta lo redundante (girar y deshacer, giros que conmutan, orientaciones
+//    simétricas). Girar a un lado y luego al otro queda como "turno nulo", que puede servir para no
+//    dejarle un camino al rival.
+// 2) Para cada final estima lo mejor que puede hacer el rival con una acción y los ordena.
+// 3) A los más prometedores les calcula la mejor respuesta del rival con sus dos acciones y elige el
+//    que maximiza puntos propios menos puntos esperados del rival.
+const endKey = s => s.codes.map(c => CANON[c]).join(",") + "|" + s.ring.join("") + "|" + s.pts.join(",") + "|" + s.toWin + "|" + s.b.front.join("") + "/" + s.b.known.join("");
+const firstKey = a => a.type === "rotate" ? "R" + a.k + ":" + a.q : "I" + a.p + ":" + a.q;
+// Secuencias del turno agrupadas por primera acción: { first, fkey, bid, p, st, g }. Si la primera acción
+// hace entrar un gato que se puede ganar en la segunda, su valor se conocerá antes de decidir: la
+// continuación se enumera una vez por valor posible (rama bid, probabilidad p)
+function turnEnds(s, left, canIns, mand, firstMustInsert) {
+  const seqs = new Map();
+  const push = (st, g, first, bid, p) => {
+    const key = firstKey(first) + "|" + bid + "|" + endKey(st), e = seqs.get(key);
+    if (!e || e.g < g) seqs.set(key, { first, fkey: firstKey(first), bid, p, st, g });
+  };
+  const children = (st, ci, firstOnly) => {
+    const out = [];
+    if (!(firstMustInsert && firstOnly)) for (let k = 0; k < 16; k++) for (const q of rotQs(st.codes[k])) {
+      const s2 = clone(st); s2.codes[k] = rot(st.codes[k], q);
+      const r = resolve(s2); s2.toWin -= r.cats;
+      out.push({ st: s2, r, ci, a: { type: "rotate", k, q } });
+    }
+    if (!ci) return out;
+    const os = outcomes(st.b);
+    if (os.length !== 1) return out;  // las cartas a insertar en el turno siempre están a la vista
+    const t = os[0].t;
+    for (const q of distinctQs(t * 4)) for (let p = 0; p < 16; p++) {
+      const s2 = clone(st);
+      const ex = insert(s2.codes, p, rot(t * 4, q));
+      s2.b = { front: os[0].b.front, unk: os[0].b.unk, known: os[0].b.known.concat([ex >> 2]) };
+      const r = resolve(s2); s2.toWin -= r.cats;
+      out.push({ st: s2, r, ci: ci && !mand, a: { type: "insert", p, q } });
+    }
+    return out;
+  };
+  const rec = (st, l, ci, g, first, bid, p) => {
+    if (l === 0 || st.toWin <= 0) { push(st, g, first, bid, p); return; }
+    for (const c of children(st, ci, !first)) rec(c.st, l - 1, c.ci, g + c.r.pts, first || c.a, bid, p);
+  };
+  for (const c of children(s, canIns, true)) {
+    const l = left - 1, g = c.r.pts;
+    if (l === 0 || c.st.toWin <= 0 || !ADAPTIVE || !c.r.born || distinctVals(c.st) <= 1) { rec(c.st, l, c.ci, g, c.a, 0, 1); continue; }
+    // ¿Se puede ganar en la segunda acción alguno de los gatos que entraron?
+    const saved = CAPMASK; CAPMASK = 0;
+    const before = seqs.size; rec(c.st, l, c.ci, g, c.a, 0, 1);
+    const rel = c.r.born & CAPMASK; CAPMASK |= saved;
+    if (!rel) continue;
+    // Sí: se descarta la enumeración con promedios y se repite por cada valor posible
+    for (const key of [...seqs.keys()].slice(before)) seqs.delete(key);
+    assignValues(c.st, rel).forEach((x, i) => rec(x.st, l, c.ci, g, c.a, i + 1, x.p));
+  }
+  return [...seqs.values()];
+}
+// Lo más que puede sumar el rival en las acciones que le quedan. El rival ve las cartas que se destapan
+// después de mi turno y yo no: esas se promedian según el mazo. Para acotar el costo se promedia solo la
+// primera carta desconocida que inserte (chance = 1); las siguientes desconocidas no se consideran.
+function oppBest(s, left, canIns, mand, chance) {
+  if (s.toWin <= 0 || left === 0) return 0;
+  let best = 0;
+  for (let k = 0; k < 16; k++) for (const q of rotQs(s.codes[k])) {
+    const s2 = clone(s); s2.codes[k] = rot(s.codes[k], q);
+    const r = resolve(s2); s2.toWin -= r.cats;
+    const v = r.pts + oppBest(s2, left - 1, canIns, mand, chance);
+    if (v > best) best = v;
+  }
+  if (!canIns) return best;
+  const os = outcomes(s.b), known = os.length === 1 && s.b.front.length > 0;
+  if (!known && chance <= 0) return best;
+  let ev = 0;
+  for (const o of os) {
+    let bi = 0;
+    for (const q of distinctQs(o.t * 4)) for (let p = 0; p < 16; p++) {
+      const s2 = clone(s);
+      const ex = insert(s2.codes, p, rot(o.t * 4, q));
+      s2.b = { front: o.b.front, unk: o.b.unk, known: o.b.known.concat([ex >> 2]) };
+      const r = resolve(s2); s2.toWin -= r.cats;
+      const v = r.pts + oppBest(s2, left - 1, canIns && !mand, mand, known ? chance : chance - 1);
+      if (v > bi) bi = v;
+    }
+    ev += o.p * bi;
+  }
+  return Math.max(best, ev);
+}
+// Tiempo de pensamiento: siempre evalúa al menos RIVAL_MIN finales con la respuesta completa del rival
+// y sigue con los demás, en orden de promesa, mientras quede tiempo
+let RIVAL_MS = 700;
+const RIVAL_MIN = 12;
+// drawn: carta ya tomada que hay que insertar ahora (-1 si se elige la acción)
+function rivalPlan(G, drawn) {
+  const s = toSearch(G), left = 3 - G.action, canIns = !(G.mand && G.usedInsert);
+  if (drawn >= 0) s.b = { front: [drawn >> 2].concat(s.b.front), unk: s.b.unk, known: s.b.known };
+  const seqs = turnEnds(s, left, canIns, G.mand, drawn >= 0);
+  // La respuesta del rival se evalúa una vez por estado final distinto
+  const recs = new Map();
+  for (const e of seqs) {
+    const key = endKey(e.st); let r = recs.get(key);
+    if (!r) { r = { st: e.st, gmax: -Infinity }; recs.set(key, r); }
+    r.gmax = Math.max(r.gmax, e.g); e.rec = r;
+  }
+  // Filtro rápido: lo mejor que haría el rival con una acción y las cartas que ya se ven
+  for (const r of recs.values()) r.opp1 = oppBest(r.st, 1, true, G.mand, 0);
+  const order = [...recs.values()].sort((a, b) => (b.gmax - b.opp1) - (a.gmax - a.opp1));
+  const t0 = performance.now(); let n = 0;
+  for (const r of order) {
+    if (n >= RIVAL_MIN && performance.now() - t0 > RIVAL_MS) break;
+    r.opp2 = oppBest(r.st, 2, true, G.mand, 1); n++;
+  }
+  // Valor de una primera acción: suma, sobre las ramas por valor del gato nuevo, de p por el mejor final de
+  // la rama. Dentro de una rama cuentan los finales evaluados con la respuesta completa; si no hay ninguno,
+  // la estimación rápida
+  const groups = new Map();
+  for (const e of seqs) {
+    let gr = groups.get(e.fkey);
+    if (!gr) { gr = { first: e.first, bids: new Map() }; groups.set(e.fkey, gr); }
+    let br = gr.bids.get(e.bid);
+    if (!br) { br = { p: e.p, est: -Infinity, ev: -Infinity }; gr.bids.set(e.bid, br); }
+    br.est = Math.max(br.est, e.g - e.rec.opp1);
+    if (e.rec.opp2 !== undefined) br.ev = Math.max(br.ev, e.g - e.rec.opp2);
+  }
+  const cands = [...groups.values()].map(gr => ({ first: gr.first,
+    v: [...gr.bids.values()].reduce((a, br) => a + br.p * (br.ev > -Infinity ? br.ev : br.est), 0) }));
+  return pickBest(cands);
+}
+
 // ---------- Acciones reales ----------
 const NAMES = ["Tú", "La máquina"];
-let G, ui = { sel: -1, drawn: -1, drawnQ: 0, busy: false, flash: [], anim: null, caught: [] }, log = [];
+const newUi = () => ({ sel: -1, drawn: -1, drawnQ: 0, busy: false, animating: false, flash: [], anim: null, hidden: new Set(), born: new Set() });
+let G, ui = newUi(), log = [];
 function addLog(text, who, gain) { log.unshift({ text, who, gain }); log = log.slice(0, 40); }
-function afterAction() {
-  const pl = G.player, caught = [];
-  const r = resolve(G, (c, h, pt) => { if (c >= 0) caught.push(pt); else ui.caught.push(h); });
-  G.scores[pl] += r.pts; G.cats[pl] += r.cats;
-  if (r.cats) addLog(NAMES[pl] + (pl ? " ganó " : " ganaste ") + (r.cats === 1 ? "un gato" : r.cats + " gatos") + " (" + r.pts + (r.pts === 1 ? " punto)" : " puntos)"), pl, true);
+// Resuelve las capturas paso a paso, animando cada una
+async function afterAction() {
+  const pl = G.player;
+  ui.animating = true; render(); ui.flash = [];
+  await wait(T.settle);
+  let steps = 0, totCats = 0, totPts = 0;
+  for (;;) {
+    const pr = pairsOf(G, comps(G.codes));
+    if (!pr.length) break;
+    await animateCapture(pr);
+    const r = resolveStep(G);
+    G.scores[pl] += r.pts; G.cats[pl] += r.cats;
+    steps++; totCats += r.cats; totPts += r.pts;
+    addLog(NAMES[pl] + (pl ? " ganó " : " ganaste ") + (r.cats === 1 ? "un gato" : r.cats + " gatos") + " (" + r.pts + (r.pts === 1 ? " punto)" : " puntos)") + (steps > 1 ? ", en cadena" : ""), pl, true);
+    await animateRing(r.moves, r.born);
+  }
+  if (steps > 1) addLog("Reacción en cadena: " + totCats + " gatos y " + totPts + " puntos con una sola acción", pl, true);
+  ui.animating = false;
   G.action++;
   if (G.cats[0] + G.cats[1] >= G.nCats) { G.over = true; return; }
   if (G.action > 2) { G.player = 1 - G.player; G.action = 1; G.usedInsert = false; if (G.player === firstPlayer()) G.turn++; }
@@ -335,14 +550,114 @@ function doRotate(k, q) {
   G.codes[k] = rot(G.codes[k], q);
   const i = (k >> 2) + 1, j = (k & 3) + 1;
   addLog((G.player ? "La máquina giró" : "Giraste") + " la carta de la fila " + i + ", columna " + j + " " + label, G.player);
-  afterAction();
+  return afterAction();
 }
 function drawCard() { const c = G.deck.shift(); if (G.nUnknown > 0) G.nUnknown--; return c; }
 function doInsert(code, p) {
   const ex = insert(G.codes, p, code); G.deck.push(ex); G.usedInsert = true;
   ui.anim = null; ui.flash = laneOf(p);
-  addLog((G.player ? "La máquina insertó" : "Insertaste") + " una " + TYPES[code >> 2].toLowerCase() + " " + posName(p) + "; salió una " + TYPES[ex >> 2].toLowerCase(), G.player);
-  afterAction();
+  addLog((G.player ? "La máquina insertó" : "Insertaste") + " " + withArt(code >> 2) + " " + posName(p) + "; salió " + withArt(ex >> 2), G.player);
+  return afterAction();
+}
+
+// ---------- Animación de capturas ----------
+// Duraciones en ms: camino, gato que lo recorre, hogar que avanza, gato nuevo que entra
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const T = REDUCED ? { settle: 0, trail: 300, walk: 0, home: 0, born: 0, pause: 200 }
+                  : { settle: 380, trail: 2000, walk: 1000, home: 1100, born: 1000, pause: 250 };
+const SVGNS = "http://www.w3.org/2000/svg";
+function tween(ms, fn) {
+  return new Promise(res => {
+    if (ms <= 0) { fn(1); res(); return; }
+    const t0 = performance.now();
+    const step = now => { const t = Math.min(1, (now - t0) / ms); fn(t); t < 1 ? requestAnimationFrame(step) : res(); };
+    requestAnimationFrame(step);
+  });
+}
+const ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+// Centro y ancho de un elemento del tablero, en coordenadas del tablero
+function centerOf(sel) {
+  const b = document.getElementById("board").getBoundingClientRect(), r = document.querySelector("#board " + sel).getBoundingClientRect();
+  return [r.left - b.left + r.width / 2, r.top - b.top + r.height / 2, r.width];
+}
+const slotPt = p => centerOf('[data-p="' + p + '"]');
+const cellPt = k => centerOf('[data-k="' + k + '"]');
+const nodePt = n => { const [x, y, w] = cellPt(n >> 2), h = w / 2; return [[x, y - h], [x + h, y], [x, y + h], [x - h, y]][n & 3]; };
+// Vecinos de un lado: lados unidos dentro de la carta y el lado enfrentado de la carta vecina
+function nbrs(codes, n) {
+  const k = n >> 2, s = n & 3, c = codes[k], out = [];
+  for (const [x, y] of PAIRS[c]) { if (x === s) out.push(k * 4 + y); else if (y === s) out.push(k * 4 + x); }
+  if (OPEN[c][s]) {
+    const i = k >> 2, j = k & 3;
+    const nb = s === 0 ? (i > 0 ? [k - 4, 2] : null) : s === 1 ? (j < 3 ? [k + 1, 3] : null) : s === 2 ? (i < 3 ? [k + 4, 0] : null) : (j > 0 ? [k - 1, 1] : null);
+    if (nb && OPEN[codes[nb[0]]][nb[1]]) out.push(nb[0] * 4 + nb[1]);
+  }
+  return out;
+}
+function findPath(codes, a, b) {
+  const prev = new Int16Array(64).fill(-1), q = [a]; prev[a] = a;
+  while (q.length) { const n = q.shift(); if (n === b) break; for (const m of nbrs(codes, n)) if (prev[m] < 0) { prev[m] = n; q.push(m); } }
+  const path = [b]; for (let n = b; n !== a; ) { n = prev[n]; path.push(n); }
+  return path.reverse();
+}
+// Trazo del gato al hogar: entra por el borde, sigue las canaletas (curvas por el centro de cada carta) y sale al hogar
+function pathD(c, h) {
+  const nodes = findPath(G.codes, entry(G.codes, c), entry(G.codes, h));
+  const [sx, sy] = slotPt(c), [px, py] = nodePt(nodes[0]);
+  let d = "M" + sx + " " + sy + " L" + px + " " + py;
+  for (let i = 1; i < nodes.length; i++) {
+    if ((nodes[i - 1] >> 2) !== (nodes[i] >> 2)) continue;
+    const [cx, cy] = cellPt(nodes[i] >> 2), [bx, by] = nodePt(nodes[i]);
+    d += " Q" + cx + " " + cy + " " + bx + " " + by;
+  }
+  const [ex, ey] = slotPt(h);
+  return d + " L" + ex + " " + ey;
+}
+function sprite(markup, size) {
+  const g = document.createElementNS(SVGNS, "g");
+  g.innerHTML = '<g transform="scale(' + (size / 40) + ')">' + markup + '</g>';
+  document.getElementById("fx").appendChild(g);
+  return g;
+}
+const place = (g, x, y, size) => g.setAttribute("transform", "translate(" + (x - size / 2) + " " + (y - size / 2) + ")");
+const CAT_SHAPE = '<path d="M8 34 V14 L13 5 L18 12 H22 L27 5 L32 14 V34 Z" fill="var(--cat)"/><circle cx="15" cy="20" r="2.2" fill="var(--surface)"/><circle cx="25" cy="20" r="2.2" fill="var(--surface)"/>';
+const HOME_SHAPE = '<path d="M6 19 L20 6 L34 19 V34 H6 Z" fill="var(--home)"/><rect x="16" y="23" width="8" height="11" rx="1" fill="var(--surface)"/>';
+async function animateCapture(pr) {
+  const fx = document.getElementById("fx");
+  fx.innerHTML = "";
+  // 1) Línea negra que se dibuja del gato al hogar
+  const trails = pr.map(([c, h]) => {
+    const d = pathD(c, h);
+    const halo = document.createElementNS(SVGNS, "path"); halo.setAttribute("d", d); halo.setAttribute("class", "trail-halo");
+    const el = document.createElementNS(SVGNS, "path"); el.setAttribute("d", d); el.setAttribute("class", "trail");
+    fx.append(halo, el);
+    const L = el.getTotalLength();
+    for (const x of [halo, el]) { x.style.strokeDasharray = L; x.style.strokeDashoffset = L; }
+    return { c, halo, el, L };
+  });
+  await tween(T.trail, t => trails.forEach(tr => { const off = tr.L * (1 - ease(t)); tr.el.style.strokeDashoffset = off; tr.halo.style.strokeDashoffset = off; }));
+  await wait(T.pause);
+  // 2) El gato sale de su casilla y recorre la línea hasta el hogar
+  const size = slotPt(pr[0][0])[2] * 0.78;
+  ui.hidden = new Set(pr.map(x => x[0])); render();
+  const walkers = trails.map(tr => ({ tr, g: sprite(CAT_SHAPE, size) }));
+  await tween(T.walk, t => walkers.forEach(({ tr, g }) => { const pt = tr.el.getPointAtLength(tr.L * ease(t)); place(g, pt.x, pt.y, size); }));
+  await wait(T.pause);
+  fx.innerHTML = "";
+}
+async function animateRing(moves, born) {
+  const fx = document.getElementById("fx"), size = slotPt(0)[2] * 0.78;
+  // 3a) Cada hogar avanza despacio a su nueva casilla
+  ui.hidden = new Set([...moves.map(m => m[1]), ...born]); render();
+  for (const [from, to] of moves) {
+    const [x0, y0] = slotPt(from), [x1, y1] = slotPt(to), g = sprite(HOME_SHAPE, size);
+    await tween(T.home, t => { const e = ease(t); place(g, x0 + (x1 - x0) * e, y0 + (y1 - y0) * e, size); });
+    ui.hidden.delete(to); render(); g.remove();
+  }
+  // 3b) Los gatos nuevos aparecen despacio
+  ui.hidden = new Set(); ui.born = new Set(born); render();
+  await wait(T.born);
+  ui.born = new Set(); fx.innerHTML = "";
 }
 
 // ---------- Dibujo ----------
@@ -351,15 +666,15 @@ const TUBES = [
   "M75 0 V150",
   "M75 0 V150 M75 75 H150",
   "M75 0 A75 75 0 0 0 150 75 M75 150 A75 75 0 0 0 0 75",
-  "M0 75 H51 M99 75 H150",
+  "M0 75 H150",
   "M75 0 V150 M0 75 H150"
 ];
 function cardSVG(code, deg) {
   const t = code >> 2, d = TUBES[t];
   const tube = p => '<path d="' + p + '" fill="none" stroke="var(--tube-rim)" stroke-width="28"/><path d="' + p + '" fill="none" stroke="var(--tube)" stroke-width="18"/>';
   let inner = tube(d);
-  if (t === 4) inner += tube("M75 0 V150");
-  if (t === 5) inner += '<circle cx="75" cy="75" r="16" fill="var(--tube-rim)"/><circle cx="75" cy="75" r="11" fill="var(--tube)"/>';
+  // Puente: el tubo E-O sigue entero por debajo; el N-S pasa por encima y le proyecta sombra
+  if (t === 4) inner += '<path d="M75 61 V89" stroke="#000" stroke-opacity=".28" stroke-width="48"/>' + tube("M75 0 V150");
   return '<svg viewBox="0 0 150 150" aria-hidden="true"><rect x="1" y="1" width="148" height="148" rx="12" fill="var(--card)" stroke="var(--card-edge)" stroke-width="2"/>' +
     '<g class="card-rot" style="transform: rotate(' + deg + 'deg)">' + inner + '</g></svg>';
 }
@@ -368,7 +683,7 @@ const HOME = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 19 L20 6 L
 const ARROWS = ["→", "↓", "←", "↑"];
 function slotGrid(p) { const g = p >> 2, k = p & 3; return [[4 - k + 1, 1], [1, k + 2], [k + 2, 6], [6, 4 - k + 1]][g]; }
 
-const humanTurn = () => !G.over && G.player === 0 && !ui.busy;
+const humanTurn = () => !G.over && G.player === 0 && !ui.busy && !ui.animating;
 const canInsertNow = () => !(G.mand && G.usedInsert);
 
 function render() {
@@ -386,9 +701,9 @@ function render() {
   for (let p = 0; p < 16; p++) {
     const [r, c] = slotGrid(p), target = humanTurn() && ui.drawn >= 0;
     const what = G.ring[p] === 1 ? "gato" : G.ring[p] === 2 ? "hogar" : "vacía";
-    let inner = G.ring[p] === 1 ? CAT + '<span class="pts">' + G.pts[p] + '</span>' : G.ring[p] === 2 ? HOME : '<span class="dot"></span>';
+    let inner = ui.hidden.has(p) ? '<span class="dot"></span>' : G.ring[p] === 1 ? CAT + '<span class="pts">' + G.pts[p] + '</span>' : G.ring[p] === 2 ? HOME : '<span class="dot"></span>';
     if (target) inner += '<span class="arrow">' + ARROWS[p >> 2] + '</span>';
-    h += '<button class="slot' + (target ? " target" : "") + (ui.caught.includes(p) ? " caught" : "") + '" data-p="' + p + '" style="grid-row:' + r + ';grid-column:' + c +
+    h += '<button class="slot' + (target ? " target" : "") + (ui.born.has(p) ? " born" : "") + '" data-p="' + p + '" style="grid-row:' + r + ';grid-column:' + c +
       '" aria-label="Posición ' + (p + 1) + ': ' + what + (target ? ", insertar " + posName(p) : "") + '"' + (target ? "" : " tabindex=\"-1\"") + '>' + inner + '</button>';
   }
   b.innerHTML = h;
@@ -398,7 +713,6 @@ function render() {
     requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add("anim"); el.style.transform = "rotate(" + to + "deg)"; }));
     ui.anim = null;
   }
-  ui.caught = [];
 
   document.getElementById("scores").innerHTML = [0, 1].map(pl =>
     '<div class="player ' + (pl ? "cpu" : "you") + (G.player === pl && !G.over ? " on" : "") + '"><span class="who">' + (pl ? "Máquina" : "Tú") + '</span>' +
@@ -424,7 +738,7 @@ function render() {
   } else {
     end.hidden = true;
     if (G.player === 1) {
-      panel.innerHTML = '<h2>Juega la máquina</h2><p>' + (ui.drawn >= 0 ? "Tomó la " + TYPES[ui.drawn >> 2].toLowerCase() + " de arriba del mazo y está eligiendo dónde insertarla." : "Está buscando su mejor jugada…") + '</p>' +
+      panel.innerHTML = '<h2>Juega la máquina</h2><p>' + (ui.drawn >= 0 ? "Tomó " + withArt(ui.drawn >> 2, true) + " de arriba del mazo y está eligiendo dónde insertarla." : "Está buscando su mejor jugada…") + '</p>' +
         (ui.drawn >= 0 ? '<div class="drawn">' + cardSVG(ui.drawn, (ui.drawn & 3) * 90) + '</div>' : "");
     } else if (ui.drawn >= 0) {
       const code = rot(ui.drawn, ui.drawnQ);
@@ -454,12 +768,12 @@ async function machineTurn() {
   while (!G.over && G.player === 1) {
     await wait(450);
     const a = aiAction(G);
-    if (a.type === "rotate") { doRotate(a.k, a.q); render(); await wait(550); }
+    if (a.type === "rotate") { await doRotate(a.k, a.q); render(); await wait(400); }
     else {
       ui.drawn = drawCard(); render(); await wait(700);
       const best = aiInsertion(G, ui.drawn);
       const code = rot(ui.drawn, best.q); ui.drawn = -1;
-      doInsert(code, best.p); render(); await wait(600);
+      await doInsert(code, best.p); render(); await wait(400);
     }
     if (G.turn !== startTurn && G.player !== 1) break;
   }
@@ -467,13 +781,13 @@ async function machineTurn() {
 }
 
 // ---------- Eventos ----------
-document.getElementById("board").addEventListener("click", e => {
+document.getElementById("board").addEventListener("click", async e => {
   if (!humanTurn()) return;
   const cell = e.target.closest("[data-k]"), slot = e.target.closest("[data-p]");
   if (cell && ui.drawn < 0) { const k = +cell.dataset.k; ui.sel = ui.sel === k ? -1 : k; render(); }
   if (slot && ui.drawn >= 0) {
     const code = rot(ui.drawn, ui.drawnQ); ui.drawn = -1; ui.drawnQ = 0;
-    doInsert(code, +slot.dataset.p); render(); machineTurn();
+    await doInsert(code, +slot.dataset.p); render(); machineTurn();
   }
 });
 const board = document.getElementById("board");
@@ -483,25 +797,44 @@ board.addEventListener("mouseover", e => {
   if (slot) laneOf(+slot.dataset.p).forEach(k => board.querySelector('[data-k="' + k + '"]').classList.add("lane"));
 });
 board.addEventListener("mouseleave", () => board.querySelectorAll(".lane").forEach(x => x.classList.remove("lane")));
-document.getElementById("panel").addEventListener("click", e => {
+document.getElementById("panel").addEventListener("click", async e => {
   if (!humanTurn()) return;
   const opt = e.target.closest("[data-q]");
-  if (opt && ui.sel >= 0) { const k = ui.sel; ui.sel = -1; doRotate(k, +opt.dataset.q); render(); machineTurn(); return; }
+  if (opt && ui.sel >= 0) { const k = ui.sel; ui.sel = -1; await doRotate(k, +opt.dataset.q); render(); machineTurn(); return; }
   if (e.target.closest("#btn-cancel")) { ui.sel = -1; render(); }
-  if (e.target.closest("#btn-draw") && canInsertNow()) { ui.sel = -1; ui.drawn = drawCard(); ui.drawnQ = 0; addLog("Tomaste la " + TYPES[ui.drawn >> 2].toLowerCase() + " de arriba del mazo", 0); render(); }
+  if (e.target.closest("#btn-draw") && canInsertNow()) { ui.sel = -1; ui.drawn = drawCard(); ui.drawnQ = 0; addLog("Tomaste " + withArt(ui.drawn >> 2, true) + " de arriba del mazo", 0); render(); }
   if (e.target.closest("#btn-turn")) { const qs = distinctQs(ui.drawn); ui.drawnQ = qs[(qs.indexOf(ui.drawnQ) + 1) % qs.length]; render(); }
 });
+// Posición de ejemplo (enlace con #cadena), tomada de una partida simulada: girando la carta de la fila 4,
+// columna 3 a la derecha y luego insertando la cruz por la derecha de la fila 1, se ganan 4 gatos en
+// cadena con una sola inserción
+const DEMO_CADENA = {
+  codes: [4, 0, 3, 4, 9, 3, 4, 20, 16, 1, 8, 3, 3, 13, 3, 5],
+  ring: [0, 1, 0, 0, 0, 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0],
+  pts: [0, 3, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0],
+  catDeck: [3, 5, 3, 4, 4, 4, 3, 5, 4, 4, 3, 5, 3, 5, 5], catIdx: 10,
+  deck: [20, 0, 8, 0, 8, 12, 16, 12, 12, 16, 0, 10, 5, 5, 6, 16, 1, 4, 4, 1], nUnknown: 10,
+  scores: [16, 16], cats: [4, 4], turn: 4
+};
+function demoGame(level) {
+  const d = JSON.parse(JSON.stringify(DEMO_CADENA));
+  return Object.assign(d, { player: 0, first: 0, action: 1, usedInsert: false, nCats: CAT_POINTS.length, over: false, mand: false, level });
+}
 function start(data) {
   const first = +document.getElementById("set-first").value;
   const mand = document.getElementById("set-mand").checked;
   const level = document.getElementById("set-level").value;
   if (data && data.G) { G = data.G; log = data.log || []; }
+  else if (location.hash === "#cadena" && !start.demoShown) {
+    start.demoShown = true; G = demoGame(level);
+    log = [{ text: "Posición de ejemplo: gira la carta de la fila 4, columna 3, 90° a la derecha; luego inserta la cruz por la derecha de la fila 1. Se ganan 4 gatos en cadena.", who: 0, gain: false }];
+  }
   else { G = newGame(first, mand, level); G.first = first; log = []; }
-  ui = { sel: -1, drawn: -1, drawnQ: 0, busy: false, flash: [], anim: null, caught: [] };
+  ui = newUi(); document.getElementById("fx").innerHTML = "";
   render(); machineTurn();
 }
 document.getElementById("btn-new").addEventListener("click", () => start());
 document.getElementById("end").addEventListener("click", e => { if (e.target.closest("#btn-again")) start(); });
-window.claude?.hot?.snapshot?.(() => (ui.busy || ui.drawn >= 0 ? {} : { G, log }));
+window.claude?.hot?.snapshot?.(() => (ui.busy || ui.animating || ui.drawn >= 0 ? {} : { G, log }));
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 </script>

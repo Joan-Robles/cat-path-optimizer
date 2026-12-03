@@ -21,18 +21,19 @@ RING_N <- 16L
 
 ##########################################
 # Parámetros de la partida
-# deck_counts: cartas de cada tipo de card_types (26 en el juego real)
-# cat_points: puntos de cada carta de gato (15 en el juego real)
-# rotation_mandatory: TRUE si una de las 2 acciones debe ser una rotación
-#   (reglamento original); FALSE si se puede insertar dos veces
+# deck_counts: cartas de cada tipo de card_types (juego real: 36 cartas)
+# cat_points: puntos de cada carta de gato (15 en el juego real: 5 de 5, 5 de 4
+#   y 5 de 3 puntos, en orden aleatorio)
+# rotation_mandatory: FALSE (juego real) si las 2 acciones pueden ser cualquiera,
+#   también dos inserciones; TRUE (variante) si una debe ser una rotación
 # corner_elbows: curvas obligatorias en las esquinas superior derecha e
 #   inferior izquierda al preparar la partida
 ##########################################
 
-game_params <- function(deck_counts = c(curva = 8, recta = 6, te = 4,
-                                        doble_curva = 3, puente = 3, cruz = 2),
-                        cat_points = rep(1, 15),
-                        rotation_mandatory = TRUE,
+game_params <- function(deck_counts = c(curva = 12, recta = 9, te = 5,
+                                        doble_curva = 4, puente = 4, cruz = 2),
+                        cat_points = rep(c(5, 4, 3), each = 5),
+                        rotation_mandatory = FALSE,
                         corner_elbows = TRUE) {
   if (is.null(names(deck_counts)) || !all(names(deck_counts) %in% names(card_types)))
     stop("`deck_counts` debe tener nombres de card_types: ", paste(names(card_types), collapse = ", "))
@@ -197,14 +198,20 @@ new_game <- function(params, n_players = 1L, seed = NULL, max_deals = 100L) {
     deck <- build_deck(params$deck_counts)
     deck <- deck[sample.int(length(deck))]
     board <- array(0L, dim = c(BOARD_N, BOARD_N, N_SIDE, N_SIDE))
-    random_rot <- function(card) rotate_card(card, sample(c(0, 90, 180, 270), 1))
+    # Orientación al azar entre las distintas de cada carta: la recta y la doble
+    # curva tienen 2, el puente y la cruz 1
+    random_rot <- function(card) {
+      angles <- distinct_rotations(card)
+      rotate_card(card, angles[sample.int(length(angles), 1L)])
+    }
 
     cells <- as.matrix(expand.grid(i = seq_len(BOARD_N), j = seq_len(BOARD_N)))
     if (params$corner_elbows) {
-      # Curvas obligatorias en (1, 4) y (4, 1); orientación al azar
+      # Curvas obligatorias en (1, 4) y (4, 1), mirando hacia adentro del
+      # tablero: S-O arriba a la derecha y N-E abajo a la izquierda
       curves <- which(vapply(deck, card_type_of, character(1)) == "curva")[1:2]
-      board[1, BOARD_N, , ] <- random_rot(deck[[curves[1]]])
-      board[BOARD_N, 1, , ] <- random_rot(deck[[curves[2]]])
+      board[1, BOARD_N, , ] <- rotate_card(card_types$curva, 180)
+      board[BOARD_N, 1, , ] <- card_types$curva
       deck <- deck[-curves]
       cells <- cells[!((cells[, 1] == 1 & cells[, 2] == BOARD_N) |
                          (cells[, 1] == BOARD_N & cells[, 2] == 1)), , drop = FALSE]
@@ -217,15 +224,17 @@ new_game <- function(params, n_players = 1L, seed = NULL, max_deals = 100L) {
     cat_deck <- sample(params$cat_points)
     ring_type <- rep("", RING_N)
     ring_points <- rep(NA_real_, RING_N)
-    # Esquema 1 del reglamento: gato arriba de la columna 1 (5), hogar a la
-    # derecha de la fila 1 (9), gato abajo de la columna 4 (13), hogar a la
-    # izquierda de la fila 4 (1)
+    # Gatos arriba de la carta superior izquierda (5) y abajo de la inferior
+    # derecha (13); hogares a la derecha de la superior derecha (9) y a la
+    # izquierda de la inferior izquierda (1). Los puntos de los gatos, al azar
     ring_type[c(1, 9)] <- "home"
     ring_type[c(5, 13)] <- "cat"
     ring_points[c(5, 13)] <- cat_deck[1:2]
     cat_deck <- cat_deck[-(1:2)]
 
-    state <- list(board = board, deck = deck, cat_deck = cat_deck,
+    # n_unknown: cartas de arriba del mazo que nadie ha visto. Las expulsadas
+    # van al fondo y su tipo es conocido.
+    state <- list(board = board, deck = deck, n_unknown = length(deck), cat_deck = cat_deck,
                   ring_type = ring_type, ring_points = ring_points,
                   scores = numeric(n_players), cats_won = integer(n_players),
                   n_players = as.integer(n_players), player = 1L, turn = 0L,
@@ -241,8 +250,12 @@ new_game <- function(params, n_players = 1L, seed = NULL, max_deals = 100L) {
 # Acciones
 ##########################################
 
+# Una rotación gira la carta un cuarto de vuelta: 90 (derecha) o 270
+# (izquierda). Girarla 180 grados cuesta las dos acciones del turno.
+ROTATION_ANGLES <- c(90, 270)
+
 apply_rotation <- function(state, cell, angle) {
-  stopifnot(length(cell) == 2, all(cell %in% seq_len(BOARD_N)), angle %in% c(90, 180, 270))
+  stopifnot(length(cell) == 2, all(cell %in% seq_len(BOARD_N)), angle %in% ROTATION_ANGLES)
   state$board <- shift_one_new_card(state$board, cordenates = cell, amount = angle)
   state
 }
@@ -261,6 +274,7 @@ expelled_card <- function(board, pos) {
 draw_card <- function(state) {
   card <- state$deck[[1]]
   state$deck <- state$deck[-1]
+  if (!is.null(state$n_unknown) && state$n_unknown > 0) state$n_unknown <- state$n_unknown - 1L
   list(state = state, card = card)
 }
 
@@ -325,10 +339,11 @@ game_over <- function(state) sum(state$cats_won) >= state$n_cats
 # Turnos y partida
 # Una política es una lista con dos funciones:
 #  - choose_action(state, allow_insert): devuelve
-#      list(type = "rotate", cell = c(i, j), angle = 90 | 180 | 270)  o
+#      list(type = "rotate", cell = c(i, j), angle = 90 | 270)  o
 #      list(type = "insert")
 #  - choose_insertion(state, card): devuelve list(pos = 1..16, angle = 0..270)
 #    (se llama después de robar la carta, como en el reglamento)
+# state$action indica si es la primera o la segunda acción del turno.
 ##########################################
 
 play_turn <- function(state, policy) {
@@ -336,6 +351,7 @@ play_turn <- function(state, policy) {
   used_insert <- FALSE
   for (a in 1:2) {
     allow_insert <- !(state$params$rotation_mandatory && used_insert)
+    state$action <- a  # acción del turno (1 o 2), para políticas que planean el turno
     choice <- policy$choose_action(state, allow_insert)
     if (identical(choice$type, "insert")) {
       if (!allow_insert) stop("La política insertó cuando debía rotar.")
