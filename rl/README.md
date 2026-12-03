@@ -97,7 +97,9 @@ El modelo con amenazas es el único que queda en positivo contra todos, incluido
 | Empieza la fuerza bruta | 680 | 48,5 % | 7,9 % | 43,5 % | +0,73 ± 0,34 | 0 |
 | Empieza el RL | 680 | 75,0 % | 6,6 % | 18,4 % | +6,73 ± 0,35 | +6 |
 
-(± es el error estándar.) Los histogramas están en [`web/reto_final.svg`](../web/reto_final.svg) (`histograms.py`) y los datos en `results/challenge_final.csv`. Empezar vale unos 6 puntos en este juego: el RL gana con claridad cuando empieza y queda ligeramente por encima cuando empieza la fuerza bruta.
+(± es el error estándar.) Los histogramas están en [`web/reto_final.svg`](../web/reto_final.svg) (`histograms.py`) y los datos en `results/challenge_final.csv`.
+
+![Histogramas del reto final](../web/reto_final.svg) Empezar vale unos 6 puntos en este juego: el RL gana con claridad cuando empieza y queda ligeramente por encima cuando empieza la fuerza bruta.
 
 ### Modelos del front (`web/models/`)
 

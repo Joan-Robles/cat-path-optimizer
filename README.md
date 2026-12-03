@@ -86,7 +86,36 @@ En 34 partidas de la máquina nueva contra "Busca el turno completo", alternando
 
 ## Etapa 2: aprendizaje por refuerzo
 
-En `rl/` está el motor en C++ llamable desde Python, el agente de valor de post-estados con TD(λ) y búsqueda de dos capas, la evaluación Monte Carlo con regresión, la liga de versiones y el reto final contra la fuerza bruta. El diseño, con las secciones de Sutton y Barto de donde sale cada pieza, y los resultados están en [`rl/README.md`](rl/README.md).
+Pregunta de la etapa: ¿un agente entrenado con los métodos de Sutton y Barto le gana al optimizador de turnos (la fuerza bruta)? Respuesta: sí, con búsqueda de dos capas y una red que ve las amenazas del rival. Todo está en `rl/`; el detalle del diseño, con la sección del libro de donde sale cada pieza, y las tablas completas están en [`rl/README.md`](rl/README.md).
+
+### Qué se hizo
+
+1. **Motor en C++ para Python** (`rl/engine_c.cpp`, `rl/env.py`): las reglas de la web, el optimizador de turnos y los rasgos del estado, con una API en C cargada por `ctypes`. Una partida de entrenamiento cuesta 30 ms.
+2. **Agente de post-estados con TD(λ)** (`rl/agent.py`, `rl/train.py`): red de una capa oculta (160 unidades `tanh`) que estima la diferencia final de puntos; trazas de elegibilidad, ε-greedy sin respaldo en las jugadas exploratorias, aprendizaje por lotes. Sin búsqueda se queda entre −7 y −9 puntos.
+3. **Búsqueda de dos capas con la red en las hojas** (receta de TD-Gammon): recorre las dos acciones del turno (unos 3 800 estados finales) y evalúa la red al final. Hallazgo: esta búsqueda sin ninguna red ya le gana al optimizador por +2,4 ± 0,5, porque el desempate del optimizador (dejar los gatos en redes grandes) regala capturas en dos jugadores. Esa es la vara.
+4. **Representaciones, una a la vez**: 302 rasgos base; más la matriz de conectividad del anillo (forma bilineal del tablero, 120 pares); más el estilo de juego de los dos jugadores; más la amenaza exacta a una acción del siguiente en mover. Solo la última da señal de fin de turno (correlación 0,31 contra 0,05–0,15).
+5. **Evaluación Monte Carlo y regresión** (`rl/collect.py`, `rl/regress.py`): miles de partidas al azar con una política fija, retornos realizados, ajuste de la red con Adam y validación por partidas. Una iteración de política generalizada.
+6. **Liga de versiones** (`rl/ladder.py`) con partidas al azar pareadas: el modelo con amenazas queda en positivo contra el generalista, la red nula y la fuerza bruta en sus dos niveles.
+7. **Reto final** (`rl/challenge.py`): 30 minutos contra la fuerza bruta de turno completo, alternando quién empieza.
+8. **Front**: dos modos (tú contra la máquina, máquina contra máquina) y selector de modelo: fuerza bruta en tres niveles, RL con amenazas y RL generalista experimental, con la misma red y los mismos rasgos en JavaScript (`web/rl.js`, `web/models/`).
+
+### Reto final: 1 360 partidas en 30 minutos
+
+Repartos al azar distintos en cada partida; diferencia de puntos del RL menos la fuerza bruta (± es el error estándar).
+
+| | Partidas | Gana el RL | Empata | Pierde | Diferencia media | Mediana |
+|---|---|---|---|---|---|---|
+| Todas | 1 360 | 61,8 % | 7,3 % | 31,0 % | **+3,73 ± 0,26** | +4 |
+| Empieza la fuerza bruta | 680 | 48,5 % | 7,9 % | 43,5 % | +0,73 ± 0,34 | 0 |
+| Empieza el RL | 680 | 75,0 % | 6,6 % | 18,4 % | +6,73 ± 0,35 | +6 |
+
+![Histogramas del reto final: diferencia de puntos cuando empieza la fuerza bruta y cuando empieza el RL](web/reto_final.svg)
+
+Empezar vale unos 6 puntos en este juego: el RL gana con claridad cuando empieza y queda ligeramente por encima cuando empieza la fuerza bruta. Datos en `rl/results/challenge_final.csv`; el gráfico se regenera con `python rl/histograms.py rl/results/challenge_final.csv web/reto_final.svg`.
+
+### Lo que no funcionó
+
+El generalista con rasgos de estilo del rival (entrenado contra cuatro rivales distintos) juega peor que la búsqueda sin red: la información que faltaba era táctica (qué captura el rival en una acción), no quién es el rival. Queda en el front como contraste.
 
 ## Espacio de jugadas y posiciones
 
