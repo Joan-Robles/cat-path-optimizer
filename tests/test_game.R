@@ -245,3 +245,32 @@ test_that("una partida en solitario con la política codiciosa rescata los 15 ga
   expect_equal(res$cats_won, 15L)
   expect_equal(res$scores, sum(1:15))
 })
+
+test_that("una sola inserción gana 4 gatos en cadena y el turno suma todo", {
+  # Posición #cadena del juego web. Código de carta = tipo * 4 + rotación, celdas por filas
+  card_of <- function(c) rotate_card(ct[[c %/% 4 + 1]], 90 * (c %% 4))
+  codes <- c(4, 0, 3, 4, 9, 3, 4, 20, 16, 1, 8, 3, 3, 13, 3, 5)
+  b <- array(0L, dim = c(4, 4, 4, 4))
+  for (k in 0:15) b[k %/% 4 + 1, k %% 4 + 1, , ] <- card_of(codes[k + 1])
+  deck <- lapply(c(20, 0, 8, 0, 8, 12, 16, 12, 12, 16, 0, 10, 5, 5, 6, 16, 1, 4, 4, 1), card_of)
+  s <- test_state(b, homes = c(7, 11), cats = c(2, 8), cat_points = c(3, 4),
+                  cat_deck = c(3, 5, 3, 5, 5), deck = deck)
+  s$n_players <- 2L; s$scores <- c(16, 16); s$cats_won <- c(4L, 4L); s$turn <- 3L
+  expect_equal(nrow(connected_pairs(s)), 0L)
+  guion <- list(
+    choose_action = function(state, allow_insert)
+      if (state$action == 1) list(type = "rotate", cell = c(4, 3), angle = 90) else list(type = "insert"),
+    choose_insertion = function(state, card) list(pos = 9, angle = 0))
+  s2 <- play_turn(s, guion)
+  h <- do.call(rbind, lapply(s2$history, as.data.frame))
+  expect_equal(h$cat, c(8, 9, 10, 12))   # cada gato nuevo aparece conectado al hogar que avanzó
+  expect_equal(h$home, c(7, 8, 9, 10))
+  expect_equal(s2$scores, c(16 + 4 + 3 + 5 + 3, 16))
+  expect_equal(s2$cats_won, c(8L, 4L))
+  expect_equal(s2$player, 2L)
+  expect_equal(s2$turn, 4L)
+  expect_equal(which(s2$ring_type == "home"), c(11L, 12L))
+  expect_equal(which(s2$ring_type == "cat"), c(2L, 13L))
+  expect_length(s2$cat_deck, 1)
+  expect_length(s2$deck, 20)
+})

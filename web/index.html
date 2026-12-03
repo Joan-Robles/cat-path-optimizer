@@ -1,3 +1,7 @@
+<!DOCTYPE html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>No sin mi gato</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -25,6 +29,8 @@
   --tube-rim: #085041; --tube: #5DCAA5; --cat: #F0997B; --home: #EFA43A;
   --lane: #6B5520; --sel: #5DCAA5; --you: #5DCAA5; --cpu: #F0997B; color-scheme: dark }
 * { box-sizing: border-box }
+[hidden] { display: none !important }
+html, body { margin: 0 }
 body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 32px }
 .wrap { max-width: 1040px; margin: 0 auto; display: grid; gap: 20px }
@@ -444,15 +450,18 @@ async function afterAction() {
   const pl = G.player;
   ui.animating = true; render(); ui.flash = [];
   await wait(T.settle);
+  let steps = 0, totCats = 0, totPts = 0;
   for (;;) {
     const pr = pairsOf(G, comps(G.codes));
     if (!pr.length) break;
     await animateCapture(pr);
     const r = resolveStep(G);
     G.scores[pl] += r.pts; G.cats[pl] += r.cats;
-    addLog(NAMES[pl] + (pl ? " ganó " : " ganaste ") + (r.cats === 1 ? "un gato" : r.cats + " gatos") + " (" + r.pts + (r.pts === 1 ? " punto)" : " puntos)"), pl, true);
+    steps++; totCats += r.cats; totPts += r.pts;
+    addLog(NAMES[pl] + (pl ? " ganó " : " ganaste ") + (r.cats === 1 ? "un gato" : r.cats + " gatos") + " (" + r.pts + (r.pts === 1 ? " punto)" : " puntos)") + (steps > 1 ? ", en cadena" : ""), pl, true);
     await animateRing(r.moves, r.born);
   }
+  if (steps > 1) addLog("Reacción en cadena: " + totCats + " gatos y " + totPts + " puntos con una sola acción", pl, true);
   ui.animating = false;
   G.action++;
   if (G.cats[0] + G.cats[1] >= G.nCats) { G.over = true; return; }
@@ -720,11 +729,30 @@ document.getElementById("panel").addEventListener("click", async e => {
   if (e.target.closest("#btn-draw") && canInsertNow()) { ui.sel = -1; ui.drawn = drawCard(); ui.drawnQ = 0; addLog("Tomaste " + withArt(ui.drawn >> 2, true) + " de arriba del mazo", 0); render(); }
   if (e.target.closest("#btn-turn")) { const qs = distinctQs(ui.drawn); ui.drawnQ = qs[(qs.indexOf(ui.drawnQ) + 1) % qs.length]; render(); }
 });
+// Posición de ejemplo (enlace con #cadena), tomada de una partida simulada: girando la carta de la fila 4,
+// columna 3 a la derecha y luego insertando la cruz por la derecha de la fila 1, se ganan 4 gatos en
+// cadena con una sola inserción
+const DEMO_CADENA = {
+  codes: [4, 0, 3, 4, 9, 3, 4, 20, 16, 1, 8, 3, 3, 13, 3, 5],
+  ring: [0, 1, 0, 0, 0, 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0],
+  pts: [0, 3, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0],
+  catDeck: [3, 5, 3, 4, 4, 4, 3, 5, 4, 4, 3, 5, 3, 5, 5], catIdx: 10,
+  deck: [20, 0, 8, 0, 8, 12, 16, 12, 12, 16, 0, 10, 5, 5, 6, 16, 1, 4, 4, 1], nUnknown: 10,
+  scores: [16, 16], cats: [4, 4], turn: 4
+};
+function demoGame(level) {
+  const d = JSON.parse(JSON.stringify(DEMO_CADENA));
+  return Object.assign(d, { player: 0, first: 0, action: 1, usedInsert: false, nCats: CAT_POINTS.length, over: false, mand: false, level });
+}
 function start(data) {
   const first = +document.getElementById("set-first").value;
   const mand = document.getElementById("set-mand").checked;
   const level = document.getElementById("set-level").value;
   if (data && data.G) { G = data.G; log = data.log || []; }
+  else if (location.hash === "#cadena" && !start.demoShown) {
+    start.demoShown = true; G = demoGame(level);
+    log = [{ text: "Posición de ejemplo: gira la carta de la fila 4, columna 3, 90° a la derecha; luego inserta la cruz por la derecha de la fila 1. Se ganan 4 gatos en cadena.", who: 0, gain: false }];
+  }
   else { G = newGame(first, mand, level); G.first = first; log = []; }
   ui = newUi(); document.getElementById("fx").innerHTML = "";
   render(); machineTurn();

@@ -70,6 +70,8 @@ Una política es una lista con `choose_action(state, allow_insert)` y `choose_in
 
 `web/index.html` es una página independiente para jugar contra la máquina, con las reglas portadas a JavaScript y marcador de puntos por jugador. Variante de la web: las dos primeras cartas del mazo están a la vista de los dos jugadores.
 
+Las reacciones en cadena se animan paso a paso y cada gato suma sus puntos. El enlace del juego con `#cadena` al final abre una posición de ejemplo en la que un giro y una inserción ganan 4 gatos en cadena. Esa misma posición está en `tests/test_game.R`, y el motor en R, el de C++ y el de la web dan la misma secuencia de capturas.
+
 Niveles de la máquina:
 
 - **Piensa en tu respuesta** (por defecto): enumera los estados finales distintos de su turno, estima para cada uno lo mejor que podría sumar el rival con una acción, y a los más prometedores les calcula la mejor respuesta del rival con sus dos acciones. Elige el que maximiza sus puntos menos los puntos esperados del rival. Las cartas que el rival verá después y la máquina todavía no, las promedia según lo que queda en el mazo. Piensa unos 0,7 s más el filtro inicial.
@@ -173,7 +175,7 @@ Rscript -e 'testthat::test_file("tests/test_game.R")'
 Rscript -e 'testthat::test_file("tests/test_fast.R")'
 ```
 
-`test_game.R` prueba las reglas (20 tests). `test_fast.R` prueba la equivalencia del motor rápido con el de R (6 tests, unas 14 000 expectativas, menos de 1 minuto).
+`test_game.R` prueba las reglas (21 tests). `test_fast.R` prueba la equivalencia del motor rápido con el de R (6 tests, unas 14 000 expectativas, menos de 1 minuto).
 
 ## Archivos
 
