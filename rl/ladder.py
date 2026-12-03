@@ -57,12 +57,12 @@ def main():
     with Pool(a.workers) as pool:
         res = pool.map(play, jobs, chunksize=4)
     M = np.full((n, n), np.nan); S = np.full((n, n), np.nan); W = np.full((n, n), np.nan)
-    for i in range(n):
-        for j in range(i + 1, n):
-            d = np.array([r for r, ij in zip(res, index) if ij == (i, j)])
-            M[i, j] = d.mean(); M[j, i] = -d.mean()
-            S[i, j] = S[j, i] = d.std(ddof=1) / np.sqrt(len(d))
-            W[i, j] = (d > 0).mean(); W[j, i] = (d < 0).mean()
+    I, J = np.triu_indices(n, 1)                      # las parejas, en el orden en que se generaron los trabajos
+    D = np.array(res, dtype=float).reshape(len(I), a.games)   # una fila por pareja
+    mean = D.mean(axis=1); se = D.std(axis=1, ddof=1) / np.sqrt(a.games)
+    M[I, J] = mean; M[J, I] = -mean
+    S[I, J] = S[J, I] = se
+    W[I, J] = (D > 0).mean(axis=1); W[J, I] = (D < 0).mean(axis=1)
     w = max(len(x) for x in names) + 2
     print("Diferencia media de puntos (fila menos columna), %d partidas por pareja; entre paréntesis, %% de victorias de la fila" % a.games)
     print(" " * w + "".join(("%" + str(w) + "s") % x for x in names) + "   balance")

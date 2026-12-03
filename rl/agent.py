@@ -17,6 +17,17 @@ import numpy as np
 SCALE = 10.0  # puntos por unidad de valor
 
 
+def best_per_first(ids, q):
+    """Mejor valor por primera acción en la búsqueda de dos capas: máximo por segmento sobre los estados
+    finales del turno (ids repite la primera acción de cada hoja). Devuelve (acciones, mejor q) en orden de
+    primera aparición, igual que el recorrido hoja por hoja."""
+    uniq, first, inv = np.unique(ids, return_index=True, return_inverse=True)
+    qbest = np.full(len(uniq), -np.inf)
+    np.maximum.at(qbest, inv, q)
+    order = np.argsort(first, kind="stable")
+    return uniq[order], qbest[order]
+
+
 class ValueNet:
     """Red x → tanh(W1 x + b1) → w2·h + b2, con gradiente a mano."""
 

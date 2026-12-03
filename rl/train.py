@@ -11,7 +11,7 @@ import argparse, csv, os, time
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1"); os.environ.setdefault("OMP_NUM_THREADS", "1"); os.environ.setdefault("MKL_NUM_THREADS", "1")
 import numpy as np
 from env import Game, n_features, set_featset, LEVEL_TURNO
-from agent import ValueNet, TDAgent, Replay, SCALE
+from agent import ValueNet, TDAgent, Replay, SCALE, best_per_first
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FEAT_TOWIN = 160 + 112 + 12 + 6 + 1 + 3 + 1 + 3  # índice del rasgo "gatos que faltan" (0 = terminal)
@@ -23,19 +23,15 @@ def choose_2ply(agent, game, greedy):
     ids, rews, F = game.turn_ends()
     vals, _ = agent.net.forward_batch(F)
     q = rews / SCALE + np.where(F[:, FEAT_TOWIN] <= 1e-9, 0.0, vals)
-    best = {}
-    for i, a in enumerate(ids):
-        if a not in best or q[i] > best[a]:
-            best[int(a)] = float(q[i])
-    acts = list(best); qs = np.array([best[a] for a in acts])
+    acts, qs = best_per_first(ids, q)
     b = int(np.argmax(qs))
     if not greedy and len(acts) > 1 and agent.rng.random() < agent.eps:
         k = int(agent.rng.integers(len(acts) - 1)); k += k >= b
-        return acts[k], True, float(qs[b])
+        return int(acts[k]), True, float(qs[b])
     ties = np.flatnonzero(qs >= qs[b] - 1e-9)
     if len(ties) > 1:
         b = int(agent.rng.choice(ties))
-    return acts[b], False, float(qs[b])
+    return int(acts[b]), False, float(qs[b])
 
 
 def play_episode(game, agent, me, opp_level, learn=True, opp_param=60, ply=1, reward="dense", replay=None):

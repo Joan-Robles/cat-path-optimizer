@@ -33,7 +33,7 @@ def opponent_move(token, game, rng):
 
 def worker(args):
     seeds, weights, beta, pool, featset = args
-    set_featset(featset)
+    set_featset(featset); nf = n_features()
     net = load_net(weights) if weights else None
     if net is None:
         net = zero_net(); beta = 0.0
@@ -51,9 +51,12 @@ def worker(args):
             else:
                 game.apply(opponent_move(token, game, rng))
         s = game.scores(); final = s[me] - s[1 - me]
-        for x, d, end in recs:
-            X.append(x); G.append((final - d) / SCALE); END.append(end); GID.append(seed); OPP.append(token)
-    return np.array(X, dtype=np.float32), np.array(G), np.array(END), np.array(GID), np.array(OPP)
+        if recs:
+            xs, ds, ends = zip(*recs)
+            X.append(np.array(xs, dtype=np.float32)); G.append((final - np.array(ds)) / SCALE); END.append(np.array(ends))
+            GID.append(np.full(len(recs), seed)); OPP.append(np.full(len(recs), token))
+    cat = lambda parts, **kw: np.concatenate(parts) if parts else np.zeros(0, **kw)
+    return cat(X, dtype=np.float32).reshape(-1, nf), cat(G), cat(END, dtype=bool), cat(GID, dtype=np.int64), cat(OPP, dtype=str)
 
 
 def main():

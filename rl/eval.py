@@ -13,7 +13,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 import numpy as np
 from multiprocessing import Pool
 from env import Game, set_featset
-from agent import ValueNet, SCALE
+from agent import ValueNet, SCALE, best_per_first
 
 FEAT_TOWIN = 160 + 112 + 12 + 6 + 1 + 3 + 1 + 3
 
@@ -26,12 +26,8 @@ def agent_move(net, game, ply, beta=1.0):
         if len(ids):
             vals, _ = net.forward_batch(F)
             q = rews / SCALE + beta * np.where(F[:, FEAT_TOWIN] <= 1e-9, 0.0, vals)
-            # mejor estado final por primera acción
-            best = {}
-            for i, a in enumerate(ids):
-                if a not in best or q[i] > best[a]:
-                    best[int(a)] = q[i]
-            return max(best, key=best.get)
+            acts, qs = best_per_first(ids, q)   # mejor estado final por primera acción
+            return int(acts[int(np.argmax(qs))])
     ids, rews, F = game.afterstates()
     vals, _ = net.forward_batch(F)
     q = rews / SCALE + beta * np.where(F[:, FEAT_TOWIN] <= 1e-9, 0.0, vals)

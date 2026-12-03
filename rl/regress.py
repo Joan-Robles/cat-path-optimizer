@@ -21,8 +21,8 @@ a = ap.parse_args()
 d = np.load(a.data); X, G, END, GID = d["X"], d["G"], d["END"], d["GID"]
 X = X[:, :{1: 304, 2: 424, 3: 432, 4: 432}[a.featset]]
 rng = np.random.default_rng(a.seed)
-games = np.unique(GID); rng.shuffle(games); val_games = set(games[: len(games) // 5].tolist())
-val = np.array([g in val_games for g in GID]); tr = ~val
+games = np.unique(GID); rng.shuffle(games)
+val = np.isin(GID, games[: len(games) // 5]); tr = ~val
 net = ValueNet(X.shape[1], a.hidden, seed=a.seed, featset=a.featset)
 m = [np.zeros_like(p) for p in net.params()] + [0.0]; v = [np.zeros_like(p) for p in net.params()] + [0.0]; t = 0
 b1, b2, eps = 0.9, 0.999, 1e-8

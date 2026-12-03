@@ -19,6 +19,9 @@ Pregunta: ¿un agente entrenado con los métodos de Sutton y Barto (*Reinforceme
 | `challenge.py` | Reto final: el agente contra la fuerza bruta durante un tiempo fijo con todos los núcleos, alternando quién empieza; datos para los histogramas. |
 | `export_model.py` | Exporta una red a JSON para `web/rl.js` (la misma red y los mismos rasgos en el navegador). |
 | `dump_state.py` | Vuelca una posición con sus rasgos para comparar C++ con JavaScript. |
+| `bake_beta.py` | Fija el factor β (peso de la red en la búsqueda) dentro de los pesos. |
+| `histograms.py` | Histogramas del reto final en SVG a partir de `results/challenge_<tag>.csv`. |
+| `check_vectorized.py` | Verifica, partida por partida y decisión por decisión, que las operaciones vectorizadas en numpy dan lo mismo que los bucles que reemplazaron. |
 
 ## Diseño, con las secciones del libro de donde sale
 
@@ -43,6 +46,8 @@ python train.py --games 20000 --alpha 0.01 --lam 0.7 --tag A
 python eval.py weights/A_last.npz --opp 1 --games 400 --ply 2 --workers 12
 python summary.py
 ```
+
+Dónde está el cómputo: las hojas de la búsqueda (unos 4 000 estados finales por decisión, con sus rasgos) se generan en C++ (`turn_ends`, 14 ms); en Python todo lo que recorre hojas, filas o parejas es una operación de numpy: la red evalúa las hojas en lote (`forward_batch`), el mejor valor por primera acción es un máximo por segmento (`best_per_first`, `np.maximum.at`: 0,17 ms frente a 1,75 ms del bucle), la máscara de validación es `np.isin`, y la matriz de la liga y los retornos de cada partida se arman por bloques. Los bucles que quedan son los inherentes al problema: una partida es una secuencia de decisiones y el descenso de gradiente va por minilotes. `check_vectorized.py` juega partidas con las dos versiones y exige la misma acción en cada decisión (y la misma elección con exploración en `train.py`, con el mismo generador aleatorio).
 
 Variables útiles: `OPENBLAS_NUM_THREADS=1` (un hilo por proceso; con varios procesos en paralelo numpy se pisa a sí mismo), `PYTHONUTF8=1` en Windows.
 
