@@ -193,3 +193,35 @@ test_that("w_next suma lo que queda listo para el turno siguiente", {
   expect_true(all(con[otros, 3] - base[otros, 3] <= 0.5 + 1e-9))
   expect_true(any(abs(con[otros, 3] - base[otros, 3] - 0.5) < 1e-9))
 })
+
+test_that("con puntos, la segunda acción se adapta al valor del gato nuevo (E[max] > max E)", {
+  # Girar (3, 1) gana el gato de la posición 5 por la columna 1; entra un gato nuevo en la 6.
+  # En la segunda acción se puede ganar ese gato nuevo (girando (1, 2)) o el gato de 4 puntos
+  # de la posición 13 (girando (3, 4)), pero no los dos. Gatos por salir: uno de 5 y uno de 3.
+  code_card <- function(c) rotate_card(card_types[[c %/% 4 + 1]], 90 * (c %% 4))
+  codes <- c(4, 1, 5, 20,  4, 16, 16, 4,  5, 16, 16, 5,  3, 16, 16, 4)
+  b <- array(0L, dim = c(4, 4, 4, 4))
+  for (k in 0:15) b[k %/% 4 + 1, k %% 4 + 1, , ] <- code_card(codes[k + 1])
+  ring_type <- rep("", 16); ring_type[c(1, 9)] <- "home"; ring_type[c(5, 13)] <- "cat"
+  ring_points <- rep(NA_real_, 16); ring_points[c(5, 13)] <- c(3, 4)
+  s <- list(board = b, deck = rep(list(card_types$puente), 10), n_unknown = 10L, cat_deck = c(5, 3),
+            ring_type = ring_type, ring_points = ring_points, scores = c(0, 0), cats_won = c(0L, 0L),
+            n_players = 2L, player = 1L, turn = 1L, n_cats = 15L, params = game_params(), history = list())
+  expect_equal(nrow(connected_pairs(s)), 0L)
+  fs <- fe_state(s)
+  expect_equal(fs$cat_values, c(3, 5)); expect_equal(fs$cat_counts, c(1L, 1L))
+  val <- function(adaptive) {
+    ch <- fe_children(fs$codes, fs$ring, fs$pts, fs$cat_deck, fs$to_win, fs$unk, fs$known,
+                      left = 2L, can_insert = FALSE, mandatory = FALSE, use_points = TRUE, w_reach = 0,
+                      cat_values = fs$cat_values, cat_counts = fs$cat_counts, adaptive = adaptive)
+    ch$rot[ch$rot[, 1] == 9 & ch$rot[, 2] == 1, 3]
+  }
+  # Sin adaptar: 3 + max(promedio 4, gato de 4) = 7. Adaptado: 3 + (max(5, 4) + max(3, 4)) / 2 = 7,5
+  expect_equal(val(FALSE), 7)
+  expect_equal(val(TRUE), 7.5)
+  # En solitario se cuentan gatos: el valor del gato nuevo no importa y no se ramifica
+  ch1 <- fe_children(fs$codes, fs$ring, fs$pts, fs$cat_deck, fs$to_win, fs$unk, fs$known,
+                     left = 2L, can_insert = FALSE, mandatory = FALSE, use_points = FALSE, w_reach = 0,
+                     cat_values = fs$cat_values, cat_counts = fs$cat_counts, adaptive = TRUE)
+  expect_equal(ch1$rot[ch1$rot[, 1] == 9 & ch1$rot[, 2] == 1, 3], 2)
+})

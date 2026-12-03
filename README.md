@@ -49,10 +49,11 @@ params <- game_params(
 - `policy_random()`: acciones al azar. Sirve de referencia.
 - `policy_greedy()`: evalúa todas las jugadas de una acción y elige la que más gatos gana de inmediato (puntos, si hay varios jugadores). Desempata por el tamaño de la red conectada a los gatos. Para decidir si inserta, estima el valor esperado sobre las cartas que quedan en el mazo, sin mirar su orden. No usa información oculta.
 
-- `policy_search(horizon, belief, w_reach, w_next)`: usa el motor rápido en C++.
+- `policy_search(horizon, belief, w_reach, w_next, adaptive)`: usa el motor rápido en C++.
   - `horizon = "turno"`: expectimax sobre las acciones que quedan en el turno, con un nodo de azar por cada carta robada (unas 13 000 jugadas evaluadas por turno). `horizon = "accion"` decide una acción a la vez, como la codiciosa.
   - `belief = "exacta"`: la carta robada sale de las cartas que nadie ha visto. El mazo siempre tiene 20 cartas y las expulsadas van al fondo, así que después de 20 inserciones se conoce el orden de tipos del mazo. `belief = "mazo"` promedia sobre todo el mazo, como la codiciosa.
   - Con `horizon = "accion"` y `belief = "mazo"` da los mismos valores que `policy_greedy()`; solo cambia el desempate al azar.
+  - Valor esperado de un turno: los gatos que entran durante el turno valen el promedio de los que faltan por salir. Como las capturas no dependen de los valores, eso da el valor esperado exacto de una secuencia fija de dos acciones. Lo que sí depende del valor es la elección de la segunda acción: si la primera gana gatos y el gato nuevo se puede ganar en la segunda, su valor se conoce antes de decidir. Con `adaptive = TRUE` (por defecto) la búsqueda promedia el mejor valor de la segunda acción sobre los valores posibles del gato nuevo, asignados sin reemplazo (E[max] en vez de max E). Se ramifica solo cuando hace falta: con puntos (en solitario se cuentan gatos), cuando entró un gato, cuando quedan al menos dos valores distintos por salir y cuando alguna segunda acción captura al gato nuevo; eso se detecta con la misma enumeración que ya se hace con promedios.
   - `w_next` (0 por defecto, menor que 1) suma al final del turno `w_next` por lo que se podría ganar con una sola acción al empezar el turno siguiente. Con 1 o más, dejar una captura lista vale tanto como hacerla y la política la posterga indefinidamente.
 
 Una política es una lista con `choose_action(state, allow_insert)` y `choose_insertion(state, card)`. Para probar una estrategia nueva basta con escribir esas dos funciones. `state$action` dice si es la primera o la segunda acción del turno, y `state$n_unknown` cuántas cartas de arriba del mazo no se han visto.
@@ -71,6 +72,8 @@ Una política es una lista con `choose_action(state, allow_insert)` y `choose_in
 `web/index.html` es una página independiente para jugar contra la máquina, con las reglas portadas a JavaScript y marcador de puntos por jugador. Variante de la web: las dos primeras cartas del mazo están a la vista de los dos jugadores.
 
 Las reacciones en cadena se animan paso a paso y cada gato suma sus puntos. El enlace del juego con `#cadena` al final abre una posición de ejemplo en la que un giro y una inserción ganan 4 gatos en cadena. Esa misma posición está en `tests/test_game.R`, y el motor en R, el de C++ y el de la web dan la misma secuencia de capturas.
+
+Los dos niveles de búsqueda de la máquina usan la misma regla que `adaptive` en R: si la primera acción hace entrar un gato que se puede ganar en la segunda, el valor de la primera acción promedia la mejor continuación sobre los valores posibles de ese gato.
 
 Niveles de la máquina:
 
@@ -175,7 +178,7 @@ Rscript -e 'testthat::test_file("tests/test_game.R")'
 Rscript -e 'testthat::test_file("tests/test_fast.R")'
 ```
 
-`test_game.R` prueba las reglas (21 tests). `test_fast.R` prueba la equivalencia del motor rápido con el de R (6 tests, unas 14 000 expectativas, menos de 1 minuto).
+`test_game.R` prueba las reglas (21 tests). `test_fast.R` prueba la equivalencia del motor rápido con el de R y la búsqueda (8 tests, unas 14 000 expectativas, menos de 1 minuto), incluida una posición en la que la segunda acción adaptada vale 7,5 y la no adaptada 7.
 
 ## Archivos
 

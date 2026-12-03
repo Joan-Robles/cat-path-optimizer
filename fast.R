@@ -64,6 +64,10 @@ type_index <- function(card) card_code(card) %/% 4L
 # trata como desconocido, como en policy_greedy().
 fe_state <- function(state, belief = c("exacta", "mazo")) {
   belief <- match.arg(belief)
+  # Multiconjunto de valores de los gatos por salir: es público (se sabe cuántos
+  # hay de cada valor y cuáles ya salieron); su orden no, y masked_state lo tapa
+  cat_values <- sort(unique(as.numeric(state$cat_deck)))
+  cat_counts <- tabulate(match(as.numeric(state$cat_deck), cat_values), nbins = length(cat_values))
   s <- masked_state(state)
   types <- vapply(s$deck, type_index, integer(1))
   n_unk <- if (belief == "mazo" || is.null(s$n_unknown)) length(types) else s$n_unknown
@@ -73,5 +77,6 @@ fe_state <- function(state, belief = c("exacta", "mazo")) {
        to_win = as.integer(s$n_cats - sum(s$cats_won)),
        unk = tabulate(unk_types + 1L, nbins = length(card_types)),
        known = types[setdiff(seq_along(types), seq_len(n_unk))],
+       cat_values = cat_values, cat_counts = as.integer(cat_counts),
        use_points = s$n_players > 1L)
 }

@@ -218,12 +218,15 @@ function pairsOf(st, root) {
 }
 // Un paso de resolve_captures(): se ganan todos los gatos conectados, avanzan los hogares y entran gatos.
 // Devuelve null si no hay capturas; si no, lo que pasó (para animarlo)
+// Posiciones del anillo capturadas en las jugadas exploradas desde que se puso en 0: dice si un gato nuevo
+// se puede ganar en la acción siguiente (solo entonces importa su valor)
+let CAPMASK = 0;
 function resolveStep(st) {
   link(st.codes);
   const pr = pairsOf(st, null);
   if (!pr.length) return null;
   let cats = 0, pts = 0;
-  for (const [c] of pr) { cats++; pts += st.pts[c]; st.ring[c] = 0; st.pts[c] = 0; }
+  for (const [c] of pr) { cats++; pts += st.pts[c]; CAPMASK |= 1 << c; st.ring[c] = 0; st.pts[c] = 0; }
   const hn = pr.map(x => x[1]), moves = [], born = [];
   for (let r = 0; r < pr.length; r++) {
     const h = hn[r];
@@ -231,15 +234,16 @@ function resolveStep(st) {
     const nh = nextFree(st.ring, h);
     st.ring[nh] = 2; moves.push([h, nh]);
     for (let i = 0; i < hn.length; i++) if (hn[i] === h) hn[i] = nh;
-    if (st.catIdx < st.catDeck.length) { const nc = nextFree(st.ring, pr[r][0]); st.ring[nc] = 1; st.pts[nc] = st.catDeck[st.catIdx++]; born.push(nc); }
+    // En la búsqueda, st.mo es el promedio de los gatos cuyo valor sigue sin conocerse
+    if (st.catIdx < st.catDeck.length) { const nc = nextFree(st.ring, pr[r][0]); st.ring[nc] = 1; st.pts[nc] = st.mo !== undefined ? st.mo : st.catDeck[st.catIdx]; st.catIdx++; born.push(nc); }
   }
   return { cats, pts, moves, born };
 }
 // Se repite mientras haya caminos (reacciones en cadena)
 function resolve(st) {
-  let cats = 0, pts = 0;
-  for (let r; (r = resolveStep(st)); ) { cats += r.cats; pts += r.pts; }
-  return { cats, pts };
+  let cats = 0, pts = 0, born = 0;
+  for (let r; (r = resolveStep(st)); ) { cats += r.cats; pts += r.pts; for (const b of r.born) born |= 1 << b; }
+  return { cats, pts, born };
 }
 function reach(st) {
   const root = comps(st.codes), size = new Int8Array(64);
@@ -295,11 +299,43 @@ function toSearch(G) {
   const vis = Math.min(VISIBLE, G.deck.length), cut = Math.max(vis, G.nUnknown);
   const unk = [0, 0, 0, 0, 0, 0];
   for (const c of G.deck.slice(vis, cut)) unk[c >> 2]++;
+  // Valores distintos de los gatos por salir y cuántos hay de cada uno: es público; su orden no
+  const cv = [...new Set(rem)].sort((a, b) => a - b), cc = cv.map(v => rem.filter(x => x === v).length);
   return { codes: G.codes.slice(), ring: G.ring.slice(), pts: G.pts.slice(), catDeck: rem.map(() => mean), catIdx: 0,
-    toWin: G.nCats - G.cats[0] - G.cats[1],
+    toWin: G.nCats - G.cats[0] - G.cats[1], cv, cc, cn: rem.length, cs: rem.reduce((a, b) => a + b, 0), mo: undefined,
     b: { front: G.deck.slice(0, vis).map(c => c >> 2), unk, known: G.deck.slice(cut).map(c => c >> 2) } };
 }
-const clone = s => ({ codes: s.codes.slice(), ring: s.ring.slice(), pts: s.pts.slice(), catDeck: s.catDeck, catIdx: s.catIdx, toWin: s.toWin, b: s.b });
+const clone = s => ({ codes: s.codes.slice(), ring: s.ring.slice(), pts: s.pts.slice(), catDeck: s.catDeck, catIdx: s.catIdx, toWin: s.toWin,
+  cv: s.cv, cc: s.cc, cn: s.cn, cs: s.cs, mo: s.mo, b: s.b });
+// Estados en que los gatos nuevos `rel` (máscara de posiciones) toman cada valor posible, con su probabilidad.
+// Los valores se asignan sin reemplazo; los gatos que sigan saliendo valen el promedio de los que quedan
+function assignValues(s, rel) {
+  if (!rel) return [{ st: s, p: 1 }];
+  let nc = 0; while (!((rel >> nc) & 1)) nc++;
+  const rest = rel & (rel - 1), out = [];
+  for (let i = 0; i < s.cv.length; i++) {
+    if (!s.cc[i]) continue;
+    const p = s.cc[i] / s.cn, s2 = clone(s);
+    s2.pts[nc] = s.cv[i]; s2.cc = s.cc.slice(); s2.cc[i]--; s2.cn--; s2.cs -= s.cv[i]; s2.mo = s2.cn > 0 ? s2.cs / s2.cn : 0;
+    for (const x of assignValues(s2, rest)) out.push({ st: x.st, p: p * x.p });
+  }
+  return out;
+}
+const distinctVals = s => s.cc.reduce((n, c) => n + (c > 0 ? 1 : 0), 0);
+let ADAPTIVE = true;
+// Valor de seguir el turno después de una acción que hizo entrar los gatos `born`. Si alguno se puede ganar
+// en lo que queda del turno, su valor se conocerá antes de decidir: se promedia el mejor valor de la
+// continuación sobre sus valores posibles (E[max]) en vez de darle el promedio (max E)
+function cont(s, left, canIns, mand, born) {
+  if (!ADAPTIVE || left === 0 || s.toWin <= 0 || !born || distinctVals(s) <= 1) return V(s, left, canIns, mand);
+  const saved = CAPMASK; CAPMASK = 0;
+  const vMean = V(s, left, canIns, mand);
+  const rel = born & CAPMASK; CAPMASK |= saved;
+  if (!rel) return vMean;
+  let ev = 0;
+  for (const a of assignValues(s, rel)) ev += a.p * V(a.st, left, canIns, mand);
+  return ev;
+}
 function outcomes(b) {
   if (b.front.length) return [{ t: b.front[0], p: 1, b: { front: b.front.slice(1), unk: b.unk, known: b.known } }];
   const U = b.unk.reduce((x, y) => x + y, 0);
@@ -311,7 +347,7 @@ function rotValues(s, left, canIns, mand) {
   for (let k = 0; k < 16; k++) for (const q of rotQs(s.codes[k])) {
     const s2 = clone(s); s2.codes[k] = rot(s.codes[k], q);
     const r = resolve(s2); s2.toWin -= r.cats;
-    out.push({ k, q, v: r.pts + V(s2, left - 1, canIns, mand) });
+    out.push({ k, q, v: r.pts + cont(s2, left - 1, canIns, mand, r.born) });
   }
   return out;
 }
@@ -321,7 +357,7 @@ function insValues(s, code, left, canAfter, b, mand) {
     const s2 = clone(s);
     const ex = insert(s2.codes, p, rot(code, q)); s2.b = { front: b.front, unk: b.unk, known: b.known.concat([ex >> 2]) };
     const r = resolve(s2); s2.toWin -= r.cats;
-    out.push({ p, q, v: r.pts + V(s2, left - 1, canAfter, mand) });
+    out.push({ p, q, v: r.pts + cont(s2, left - 1, canAfter, mand, r.born) });
   }
   return out;
 }
@@ -361,33 +397,53 @@ function aiInsertion(G, code) {
 // 3) A los más prometedores les calcula la mejor respuesta del rival con sus dos acciones y elige el
 //    que maximiza puntos propios menos puntos esperados del rival.
 const endKey = s => s.codes.map(c => CANON[c]).join(",") + "|" + s.ring.join("") + "|" + s.pts.join(",") + "|" + s.toWin + "|" + s.b.front.join("") + "/" + s.b.known.join("");
+const firstKey = a => a.type === "rotate" ? "R" + a.k + ":" + a.q : "I" + a.p + ":" + a.q;
+// Secuencias del turno agrupadas por primera acción: { first, fkey, bid, p, st, g }. Si la primera acción
+// hace entrar un gato que se puede ganar en la segunda, su valor se conocerá antes de decidir: la
+// continuación se enumera una vez por valor posible (rama bid, probabilidad p)
 function turnEnds(s, left, canIns, mand, firstMustInsert) {
-  const ends = new Map();
-  const rec = (st, l, ci, g, first) => {
-    if (l === 0 || st.toWin <= 0) {
-      const key = endKey(st), e = ends.get(key);
-      if (!e || e.g < g) ends.set(key, { st, g, first });
-      return;
-    }
-    if (!(firstMustInsert && !first)) for (let k = 0; k < 16; k++) for (const q of rotQs(st.codes[k])) {
+  const seqs = new Map();
+  const push = (st, g, first, bid, p) => {
+    const key = firstKey(first) + "|" + bid + "|" + endKey(st), e = seqs.get(key);
+    if (!e || e.g < g) seqs.set(key, { first, fkey: firstKey(first), bid, p, st, g });
+  };
+  const children = (st, ci, firstOnly) => {
+    const out = [];
+    if (!(firstMustInsert && firstOnly)) for (let k = 0; k < 16; k++) for (const q of rotQs(st.codes[k])) {
       const s2 = clone(st); s2.codes[k] = rot(st.codes[k], q);
       const r = resolve(s2); s2.toWin -= r.cats;
-      rec(s2, l - 1, ci, g + r.pts, first || { type: "rotate", k, q });
+      out.push({ st: s2, r, ci, a: { type: "rotate", k, q } });
     }
-    if (!ci) return;
+    if (!ci) return out;
     const os = outcomes(st.b);
-    if (os.length !== 1) return;  // las cartas a insertar en el turno siempre están a la vista
+    if (os.length !== 1) return out;  // las cartas a insertar en el turno siempre están a la vista
     const t = os[0].t;
     for (const q of distinctQs(t * 4)) for (let p = 0; p < 16; p++) {
       const s2 = clone(st);
       const ex = insert(s2.codes, p, rot(t * 4, q));
       s2.b = { front: os[0].b.front, unk: os[0].b.unk, known: os[0].b.known.concat([ex >> 2]) };
       const r = resolve(s2); s2.toWin -= r.cats;
-      rec(s2, l - 1, ci && !mand, g + r.pts, first || { type: "insert", p, q });
+      out.push({ st: s2, r, ci: ci && !mand, a: { type: "insert", p, q } });
     }
+    return out;
   };
-  rec(s, left, canIns, 0, null);
-  return [...ends.values()];
+  const rec = (st, l, ci, g, first, bid, p) => {
+    if (l === 0 || st.toWin <= 0) { push(st, g, first, bid, p); return; }
+    for (const c of children(st, ci, !first)) rec(c.st, l - 1, c.ci, g + c.r.pts, first || c.a, bid, p);
+  };
+  for (const c of children(s, canIns, true)) {
+    const l = left - 1, g = c.r.pts;
+    if (l === 0 || c.st.toWin <= 0 || !ADAPTIVE || !c.r.born || distinctVals(c.st) <= 1) { rec(c.st, l, c.ci, g, c.a, 0, 1); continue; }
+    // ¿Se puede ganar en la segunda acción alguno de los gatos que entraron?
+    const saved = CAPMASK; CAPMASK = 0;
+    const before = seqs.size; rec(c.st, l, c.ci, g, c.a, 0, 1);
+    const rel = c.r.born & CAPMASK; CAPMASK |= saved;
+    if (!rel) continue;
+    // Sí: se descarta la enumeración con promedios y se repite por cada valor posible
+    for (const key of [...seqs.keys()].slice(before)) seqs.delete(key);
+    assignValues(c.st, rel).forEach((x, i) => rec(x.st, l, c.ci, g, c.a, i + 1, x.p));
+  }
+  return [...seqs.values()];
 }
 // Lo más que puede sumar el rival en las acciones que le quedan. El rival ve las cartas que se destapan
 // después de mi turno y yo no: esas se promedian según el mazo. Para acotar el costo se promedia solo la
@@ -427,17 +483,37 @@ const RIVAL_MIN = 12;
 function rivalPlan(G, drawn) {
   const s = toSearch(G), left = 3 - G.action, canIns = !(G.mand && G.usedInsert);
   if (drawn >= 0) s.b = { front: [drawn >> 2].concat(s.b.front), unk: s.b.unk, known: s.b.known };
-  const ends = turnEnds(s, left, canIns, G.mand, drawn >= 0);
-  // Filtro rápido: lo mejor que haría el rival con una acción y las cartas que ya se ven
-  for (const e of ends) e.v1 = e.g - oppBest(e.st, 1, true, G.mand, 0);
-  ends.sort((a, b) => b.v1 - a.v1);
-  const t0 = performance.now(); let n = 0;
-  for (const e of ends) {
-    if (n >= RIVAL_MIN && performance.now() - t0 > RIVAL_MS) break;
-    e.v = e.g - oppBest(e.st, 2, true, G.mand, 1);
-    n++;
+  const seqs = turnEnds(s, left, canIns, G.mand, drawn >= 0);
+  // La respuesta del rival se evalúa una vez por estado final distinto
+  const recs = new Map();
+  for (const e of seqs) {
+    const key = endKey(e.st); let r = recs.get(key);
+    if (!r) { r = { st: e.st, gmax: -Infinity }; recs.set(key, r); }
+    r.gmax = Math.max(r.gmax, e.g); e.rec = r;
   }
-  return pickBest(ends.slice(0, n));
+  // Filtro rápido: lo mejor que haría el rival con una acción y las cartas que ya se ven
+  for (const r of recs.values()) r.opp1 = oppBest(r.st, 1, true, G.mand, 0);
+  const order = [...recs.values()].sort((a, b) => (b.gmax - b.opp1) - (a.gmax - a.opp1));
+  const t0 = performance.now(); let n = 0;
+  for (const r of order) {
+    if (n >= RIVAL_MIN && performance.now() - t0 > RIVAL_MS) break;
+    r.opp2 = oppBest(r.st, 2, true, G.mand, 1); n++;
+  }
+  // Valor de una primera acción: suma, sobre las ramas por valor del gato nuevo, de p por el mejor final de
+  // la rama. Dentro de una rama cuentan los finales evaluados con la respuesta completa; si no hay ninguno,
+  // la estimación rápida
+  const groups = new Map();
+  for (const e of seqs) {
+    let gr = groups.get(e.fkey);
+    if (!gr) { gr = { first: e.first, bids: new Map() }; groups.set(e.fkey, gr); }
+    let br = gr.bids.get(e.bid);
+    if (!br) { br = { p: e.p, est: -Infinity, ev: -Infinity }; gr.bids.set(e.bid, br); }
+    br.est = Math.max(br.est, e.g - e.rec.opp1);
+    if (e.rec.opp2 !== undefined) br.ev = Math.max(br.ev, e.g - e.rec.opp2);
+  }
+  const cands = [...groups.values()].map(gr => ({ first: gr.first,
+    v: [...gr.bids.values()].reduce((a, br) => a + br.p * (br.ev > -Infinity ? br.ev : br.est), 0) }));
+  return pickBest(cands);
 }
 
 // ---------- Acciones reales ----------

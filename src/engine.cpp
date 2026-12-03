@@ -22,6 +22,8 @@ static bool OPEN[N_CODES][4];
 static int CANON[N_CODES];
 static bool INITED = false;
 
+static const int MAX_VALUES = 16;  // valores distintos de gato que se manejan
+
 struct St {
   int codes[16];
   int ring[16];
@@ -30,15 +32,30 @@ struct St {
   int to_win;              // gatos que faltan para terminar
   int unk[N_TYPES];        // cartas desconocidas por tipo
   std::vector<int> known;  // tipos conocidos, en orden, debajo de las desconocidas
+  // Gatos por salir cuyo valor no se conoce: cuántos hay de cada valor
+  // (ctx.cat_values), cuántos en total y su suma. Cuando la búsqueda fija el
+  // valor de un gato nuevo, los siguientes salen con el promedio de los demás.
+  int cat_cnt[MAX_VALUES];
+  int cat_left;
+  double cat_sum;
+  bool has_mean;           // true: los gatos nuevos valen mean_ov
+  double mean_ov;
 };
 
 struct Ctx {
   std::vector<double> cat_deck;
+  std::vector<double> cat_values;  // valores distintos de los gatos por salir
   bool mandatory;
   bool use_points;
+  bool adaptive;           // la 2a acción puede depender del valor del gato nuevo
   double w_reach;
   double w_next;           // peso de lo que queda listo para el turno siguiente
 };
+
+// Posiciones del anillo capturadas en las jugadas exploradas desde que se
+// puso en 0. Sirve para saber si un gato nuevo se puede ganar en la acción
+// siguiente (solo entonces importa su valor).
+static unsigned CAP_MASK = 0;
 
 static inline int rot_code(int c, int q) { return (c / 4) * 4 + ((c % 4) + q) % 4; }
 
@@ -107,8 +124,10 @@ struct Capture { int cat, home; double points; };
 // Gatos ganados y reacciones en cadena (como resolve_captures() en game.R).
 // Deja en comp/size las componentes del tablero, que no cambia.
 static void resolve(St &s, const Ctx &ctx, int &cats, double &points,
-                    int *comp, int *size, std::vector<Capture> *hist = nullptr) {
+                    int *comp, int *size, std::vector<Capture> *hist = nullptr,
+                    unsigned *born = nullptr) {
   cats = 0; points = 0;
+  if (born) *born = 0;
   components(s.codes, comp, size);
   int pc[16], ph[16];
   for (;;) {
@@ -127,6 +146,7 @@ static void resolve(St &s, const Ctx &ctx, int &cats, double &points,
     for (int r = 0; r < n; r++) {
       cats++; points += s.pts[pc[r]];
       if (hist) hist->push_back({pc[r], ph[r], s.pts[pc[r]]});
+      CAP_MASK |= 1u << pc[r];
       s.ring[pc[r]] = 0; s.pts[pc[r]] = NA_REAL;
     }
     s.to_win -= n;
@@ -139,7 +159,9 @@ static void resolve(St &s, const Ctx &ctx, int &cats, double &points,
       if (s.cat_next < (int) ctx.cat_deck.size()) {
         int nc = next_free(s.ring, pc[r]);
         s.ring[nc] = 1;
-        s.pts[nc] = ctx.cat_deck[s.cat_next++];
+        s.pts[nc] = s.has_mean ? s.mean_ov : ctx.cat_deck[s.cat_next];
+        s.cat_next++;
+        if (born) *born |= 1u << nc;
       }
     }
   }
@@ -273,15 +295,61 @@ static inline double leaf_value(const St &s, const int *comp, const int *size, c
   return v;
 }
 
+static int distinct_values(const St &s) {
+  int n = 0;
+  for (int i = 0; i < MAX_VALUES; i++) if (s.cat_cnt[i] > 0) n++;
+  return n;
+}
+
+// Valor esperado de las acciones que quedan cuando el valor de los gatos
+// nuevos `relevant` (que se pueden ganar en ellas) se conoce antes de jugar:
+// promedio, sobre los valores que pueden tener, del mejor valor con cada uno.
+// Los valores se asignan sin reemplazo del multiconjunto de gatos por salir.
+static double branch_value(const St &s, int left, bool can_insert, const Ctx &ctx, unsigned relevant) {
+  if (relevant == 0) return value(s, left, can_insert, ctx);
+  int nc = 0;
+  while (!((relevant >> nc) & 1u)) nc++;
+  relevant &= relevant - 1;
+  double ev = 0;
+  for (int i = 0; i < (int) ctx.cat_values.size(); i++) {
+    if (s.cat_cnt[i] == 0) continue;
+    double p = (double) s.cat_cnt[i] / s.cat_left;
+    St s2 = s;
+    s2.pts[nc] = ctx.cat_values[i];
+    s2.cat_cnt[i]--; s2.cat_left--; s2.cat_sum -= ctx.cat_values[i];
+    s2.has_mean = true;
+    s2.mean_ov = s2.cat_left > 0 ? s2.cat_sum / s2.cat_left : 0;
+    ev += p * branch_value(s2, left, can_insert, ctx, relevant);
+  }
+  return ev;
+}
+
+// Valor de seguir jugando después de una acción que hizo entrar los gatos
+// `born`. Si alguno se puede ganar en lo que queda del turno, su valor se
+// conocerá antes de decidir, así que se promedia sobre sus valores posibles
+// (E[max]) en vez de usar el promedio (max E). Solo cuenta con puntos: en
+// solitario se cuentan gatos y el valor no importa.
+static double continue_value(const St &s, int left, bool can_insert, const Ctx &ctx, unsigned born) {
+  if (!ctx.adaptive || !ctx.use_points || born == 0 || distinct_values(s) <= 1)
+    return value(s, left, can_insert, ctx);
+  unsigned saved = CAP_MASK;
+  CAP_MASK = 0;
+  double v_mean = value(s, left, can_insert, ctx);
+  unsigned relevant = born & CAP_MASK;
+  CAP_MASK |= saved;
+  if (relevant == 0) return v_mean;
+  return branch_value(s, left, can_insert, ctx, relevant);
+}
+
 // Valor de rotar la celda k q cuartos de vuelta y seguir
 static double rotation_value(const St &s, int k, int q, int left, bool can_insert, const Ctx &ctx) {
   St s2 = s;
   s2.codes[k] = rot_code(s.codes[k], q);
-  int cats, comp[64], size[64]; double points;
-  resolve(s2, ctx, cats, points, comp, size);
+  int cats, comp[64], size[64]; double points; unsigned born;
+  resolve(s2, ctx, cats, points, comp, size, nullptr, &born);
   double g = gain_of(cats, points, ctx);
   if (left <= 1 || s2.to_win <= 0) return g + leaf_value(s2, comp, size, ctx);
-  return g + value(s2, left - 1, can_insert, ctx);
+  return g + continue_value(s2, left - 1, can_insert, ctx, born);
 }
 
 // Valor de insertar el código c (ya robado) por p y seguir
@@ -289,11 +357,11 @@ static double insertion_value(const St &s, int c, int p, int left, bool can_inse
   St s2 = s;
   int out = insert_code(s2.codes, c, p);
   s2.known.push_back(out / 4);
-  int cats, comp[64], size[64]; double points;
-  resolve(s2, ctx, cats, points, comp, size);
+  int cats, comp[64], size[64]; double points; unsigned born;
+  resolve(s2, ctx, cats, points, comp, size, nullptr, &born);
   double g = gain_of(cats, points, ctx);
   if (left <= 1 || s2.to_win <= 0) return g + leaf_value(s2, comp, size, ctx);
-  return g + value(s2, left - 1, can_insert_after, ctx);
+  return g + continue_value(s2, left - 1, can_insert_after, ctx, born);
 }
 
 static double best_insertion_value(const St &s_after_draw, int c, int left, bool can_after, const Ctx &ctx) {
@@ -342,22 +410,31 @@ static double value(const St &s, int left, bool can_insert, const Ctx &ctx) {
 // Interfaz con R ---------------------------------------------------------
 
 static St make_state(IntegerVector codes, IntegerVector ring, NumericVector pts,
-                     int to_win, IntegerVector unk, IntegerVector known) {
+                     int to_win, IntegerVector unk, IntegerVector known,
+                     IntegerVector cat_counts = IntegerVector(0), NumericVector cat_values = NumericVector(0)) {
   if (!INITED) stop("Llamar fe_init() antes de usar el motor.");
+  if (cat_counts.size() > MAX_VALUES) stop("Demasiados valores distintos de gato (máximo ", MAX_VALUES, ").");
   St s;
   for (int k = 0; k < 16; k++) { s.codes[k] = codes[k]; s.ring[k] = ring[k]; s.pts[k] = pts[k]; }
   s.cat_next = 0; s.to_win = to_win;
   for (int t = 0; t < N_TYPES; t++) s.unk[t] = unk[t];
   s.known.assign(known.begin(), known.end());
+  for (int i = 0; i < MAX_VALUES; i++) s.cat_cnt[i] = 0;
+  s.cat_left = 0; s.cat_sum = 0;
+  for (int i = 0; i < cat_counts.size(); i++) {
+    s.cat_cnt[i] = cat_counts[i]; s.cat_left += cat_counts[i]; s.cat_sum += cat_counts[i] * cat_values[i];
+  }
+  s.has_mean = false; s.mean_ov = 0;
   return s;
 }
 
 static Ctx make_ctx(NumericVector cat_deck, bool mandatory, bool use_points, double w_reach,
-                    double w_next = 0) {
+                    double w_next = 0, NumericVector cat_values = NumericVector(0), bool adaptive = true) {
   Ctx ctx;
   ctx.cat_deck.assign(cat_deck.begin(), cat_deck.end());
+  ctx.cat_values.assign(cat_values.begin(), cat_values.end());
   ctx.mandatory = mandatory; ctx.use_points = use_points; ctx.w_reach = w_reach;
-  ctx.w_next = w_next;
+  ctx.w_next = w_next; ctx.adaptive = adaptive;
   return ctx;
 }
 
@@ -407,13 +484,18 @@ List fe_insert(IntegerVector codes, int code, int pos) {
 // Valores de todas las jugadas de la primera acción.
 // rot: matriz (celda k 1-based, q, valor); ins_ev: valor esperado de
 // insertar (-Inf si no se puede); ins_by_type: mejor inserción por tipo.
+// cat_values / cat_counts: valores distintos de los gatos por salir y cuántos
+// hay de cada uno (su orden es secreto; el multiconjunto es público).
+// adaptive: la segunda acción puede depender del valor del gato nuevo que
+// entró en la primera, si se puede ganar.
 // [[Rcpp::export]]
 List fe_children(IntegerVector codes, IntegerVector ring, NumericVector pts,
                  NumericVector cat_deck, int to_win, IntegerVector unk, IntegerVector known,
                  int left, bool can_insert, bool mandatory, bool use_points, double w_reach,
-                 double w_next = 0) {
-  St s = make_state(codes, ring, pts, to_win, unk, known);
-  Ctx ctx = make_ctx(cat_deck, mandatory, use_points, w_reach, w_next);
+                 double w_next = 0, NumericVector cat_values = NumericVector(0),
+                 IntegerVector cat_counts = IntegerVector(0), bool adaptive = true) {
+  St s = make_state(codes, ring, pts, to_win, unk, known, cat_counts, cat_values);
+  Ctx ctx = make_ctx(cat_deck, mandatory, use_points, w_reach, w_next, cat_values, adaptive);
   std::vector<double> rk, rq, rv;
   for (int k = 0; k < 16; k++) {
     int qs[2]; int nq = distinct_turns(s.codes[k], true, qs);
@@ -435,9 +517,10 @@ List fe_children(IntegerVector codes, IntegerVector ring, NumericVector pts,
 NumericMatrix fe_insertions(IntegerVector codes, IntegerVector ring, NumericVector pts,
                             NumericVector cat_deck, int to_win, IntegerVector unk, IntegerVector known,
                             int code, int left, bool mandatory, bool use_points, double w_reach,
-                            double w_next = 0) {
-  St s = make_state(codes, ring, pts, to_win, unk, known);
-  Ctx ctx = make_ctx(cat_deck, mandatory, use_points, w_reach, w_next);
+                            double w_next = 0, NumericVector cat_values = NumericVector(0),
+                            IntegerVector cat_counts = IntegerVector(0), bool adaptive = true) {
+  St s = make_state(codes, ring, pts, to_win, unk, known, cat_counts, cat_values);
+  Ctx ctx = make_ctx(cat_deck, mandatory, use_points, w_reach, w_next, cat_values, adaptive);
   int qs[4]; int nq = distinct_turns(code, false, qs);
   NumericMatrix out(nq * 16, 3);
   int r = 0;

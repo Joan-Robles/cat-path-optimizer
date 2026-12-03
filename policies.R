@@ -140,12 +140,16 @@ policy_greedy <- function(consider_insert = TRUE) {
 #   listas en vez de mirar solo el turno actual. Tiene que ser menor que 1:
 #   con 1 o más, dejar una captura lista vale tanto como hacerla y la
 #   política la posterga indefinidamente.
+# - adaptive = TRUE: con varios jugadores, si la primera acción gana gatos y
+#   el gato nuevo se puede ganar en la segunda, su valor se conocerá antes de
+#   decidir; la búsqueda promedia el mejor valor de la segunda acción sobre
+#   los valores posibles del gato (E[max]) en vez de usar su promedio.
 # Con horizon = "accion" y belief = "mazo" los valores coinciden con los de
 # policy_greedy().
 ##########################################
 
 policy_search <- function(horizon = c("turno", "accion"), belief = c("exacta", "mazo"),
-                          w_reach = 0.001, w_next = 0) {
+                          w_reach = 0.001, w_next = 0, adaptive = TRUE) {
   horizon <- match.arg(horizon)
   belief <- match.arg(belief)
   if (w_next < 0 || w_next >= 1) stop("`w_next` debe estar en [0, 1).")
@@ -159,7 +163,8 @@ policy_search <- function(horizon = c("turno", "accion"), belief = c("exacta", "
       ch <- fe_children(fs$codes, fs$ring, fs$pts, fs$cat_deck, fs$to_win, fs$unk, fs$known,
                         left = actions_left(state), can_insert = allow_insert,
                         mandatory = state$params$rotation_mandatory,
-                        use_points = fs$use_points, w_reach = w_reach, w_next = w_next)
+                        use_points = fs$use_points, w_reach = w_reach, w_next = w_next,
+                        cat_values = fs$cat_values, cat_counts = fs$cat_counts, adaptive = adaptive)
       k <- pick_best(ch$rot[, 3])
       if (allow_insert && ch$ins_ev > ch$rot[k, 3] + 1e-9) return(list(type = "insert"))
       cell <- ch$rot[k, 1] - 1
@@ -171,7 +176,8 @@ policy_search <- function(horizon = c("turno", "accion"), belief = c("exacta", "
       m <- fe_insertions(fs$codes, fs$ring, fs$pts, fs$cat_deck, fs$to_win, fs$unk, fs$known,
                          code = card_code(card), left = actions_left(state),
                          mandatory = state$params$rotation_mandatory,
-                         use_points = fs$use_points, w_reach = w_reach, w_next = w_next)
+                         use_points = fs$use_points, w_reach = w_reach, w_next = w_next,
+                         cat_values = fs$cat_values, cat_counts = fs$cat_counts, adaptive = adaptive)
       k <- pick_best(m[, 3])
       list(pos = m[k, 1], angle = 90 * m[k, 2])
     }
