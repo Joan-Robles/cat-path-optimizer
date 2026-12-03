@@ -100,7 +100,7 @@ header p { margin: 2px 0 0; color: var(--muted) }
 <div class="wrap">
   <header>
     <h1>No sin mi gato</h1>
-    <p>Gira e inserta cartas de canaleta para llevar los gatos a un hogar. Juegas contra la máquina.</p>
+    <p>Gira e inserta cartas de canaleta para llevar los gatos a un hogar. Juega contra la máquina, o pon dos máquinas a competir.</p>
   </header>
   <div class="game">
     <div class="board-wrap">
@@ -118,8 +118,10 @@ header p { margin: 2px 0 0; color: var(--muted) }
         <ul class="log" id="log"></ul>
       </div>
       <div class="settings">
+        <label>Modo <select id="set-mode"><option value="human">Tú contra la máquina</option><option value="duel">Máquina contra máquina</option></select></label>
         <label>Empieza <select id="set-first"><option value="0">Tú</option><option value="1">La máquina</option></select></label>
-        <label>Máquina <select id="set-level"><option value="rival">Piensa en tu respuesta</option><option value="turno">Busca el turno completo</option><option value="accion">Una acción a la vez</option></select></label>
+        <label id="lbl-level">Máquina <select id="set-level" class="kind"><option value="opt:rival">Fuerza bruta: piensa en tu respuesta</option><option value="opt:turno">Fuerza bruta: turno completo</option><option value="opt:accion">Fuerza bruta: una acción</option></select></label>
+        <label id="lbl-p0" hidden>Máquina 1 <select id="set-p0" class="kind"><option value="opt:turno">Fuerza bruta: turno completo</option><option value="opt:rival">Fuerza bruta: piensa en tu respuesta</option><option value="opt:accion">Fuerza bruta: una acción</option></select></label>
         <label><input type="checkbox" id="set-mand"> Variante: una acción debe ser un giro</label>
         <button class="btn" id="btn-new">Nueva partida</button>
       </div>
@@ -127,6 +129,7 @@ header p { margin: 2px 0 0; color: var(--muted) }
   </div>
 </div>
 
+<script src="rl.js" defer></script>
 <script>
 // ---------- Cartas: mismas matrices que cards.R (lados 0=N, 1=E, 2=S, 3=O) ----------
 const TYPES = ["Curva", "Recta", "Te", "Doble curva", "Puente", "Cruz"];
@@ -517,7 +520,28 @@ function rivalPlan(G, drawn) {
 }
 
 // ---------- Acciones reales ----------
-const NAMES = ["Tú", "La máquina"];
+// Clase de cada jugador: "human", "opt:accion" | "opt:turno" | "opt:rival" (fuerza bruta) o "rl:<id>" (red entrenada)
+let PLAYERS = ["human", "opt:rival"];
+const MODELS = {};   // id → { name, file, model (cuando se carga) }
+const KIND_NAMES = { "opt:accion": "Fuerza bruta (una acción)", "opt:turno": "Fuerza bruta (turno)", "opt:rival": "Fuerza bruta (rival)" };
+const isHuman = pl => PLAYERS[pl] === "human";
+const nameOf = pl => isHuman(pl) ? "Tú" : (PLAYERS[pl].startsWith("rl:") ? (MODELS[PLAYERS[pl].slice(3)] || {}).name || "RL" : KIND_NAMES[PLAYERS[pl]] || "La máquina");
+// "Giraste" si es humano; "<nombre> giró" si es máquina
+const did = (pl, you, third) => isHuman(pl) ? you : nameOf(pl) + " " + third;
+async function getModel(id) {
+  const m = MODELS[id]; if (!m) return null;
+  if (!m.model) { const r = await fetch("models/" + m.file); m.model = await r.json(); }
+  return m.model;
+}
+async function loadModelIndex() {
+  try {
+    const r = await fetch("models/index.json"); if (!r.ok) return;
+    for (const m of await r.json()) MODELS[m.id] = m;
+    for (const sel of document.querySelectorAll("select.kind")) for (const id in MODELS) {
+      const o = document.createElement("option"); o.value = "rl:" + id; o.textContent = MODELS[id].name; sel.appendChild(o);
+    }
+  } catch (e) { /* sin modelos de RL (por ejemplo, al abrir el archivo local) */ }
+}
 const newUi = () => ({ sel: -1, drawn: -1, drawnQ: 0, busy: false, animating: false, flash: [], anim: null, hidden: new Set(), born: new Set() });
 let G, ui = newUi(), log = [];
 function addLog(text, who, gain) { log.unshift({ text, who, gain }); log = log.slice(0, 40); }
@@ -534,7 +558,7 @@ async function afterAction() {
     const r = resolveStep(G);
     G.scores[pl] += r.pts; G.cats[pl] += r.cats;
     steps++; totCats += r.cats; totPts += r.pts;
-    addLog(NAMES[pl] + (pl ? " ganó " : " ganaste ") + (r.cats === 1 ? "un gato" : r.cats + " gatos") + " (" + r.pts + (r.pts === 1 ? " punto)" : " puntos)") + (steps > 1 ? ", en cadena" : ""), pl, true);
+    addLog(did(pl, "Ganaste", "ganó") + " " + (r.cats === 1 ? "un gato" : r.cats + " gatos") + " (" + r.pts + (r.pts === 1 ? " punto)" : " puntos)") + (steps > 1 ? ", en cadena" : ""), pl, true);
     await animateRing(r.moves, r.born);
   }
   if (steps > 1) addLog("Reacción en cadena: " + totCats + " gatos y " + totPts + " puntos con una sola acción", pl, true);
@@ -549,14 +573,14 @@ function doRotate(k, q) {
   const label = rotLabel(G.codes[k], q);
   G.codes[k] = rot(G.codes[k], q);
   const i = (k >> 2) + 1, j = (k & 3) + 1;
-  addLog((G.player ? "La máquina giró" : "Giraste") + " la carta de la fila " + i + ", columna " + j + " " + label, G.player);
+  addLog(did(G.player, "Giraste", "giró") + " la carta de la fila " + i + ", columna " + j + " " + label, G.player);
   return afterAction();
 }
 function drawCard() { const c = G.deck.shift(); if (G.nUnknown > 0) G.nUnknown--; return c; }
 function doInsert(code, p) {
   const ex = insert(G.codes, p, code); G.deck.push(ex); G.usedInsert = true;
   ui.anim = null; ui.flash = laneOf(p);
-  addLog((G.player ? "La máquina insertó" : "Insertaste") + " " + withArt(code >> 2) + " " + posName(p) + "; salió " + withArt(ex >> 2), G.player);
+  addLog(did(G.player, "Insertaste", "insertó") + " " + withArt(code >> 2) + " " + posName(p) + "; salió " + withArt(ex >> 2), G.player);
   return afterAction();
 }
 
@@ -683,7 +707,7 @@ const HOME = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 19 L20 6 L
 const ARROWS = ["→", "↓", "←", "↑"];
 function slotGrid(p) { const g = p >> 2, k = p & 3; return [[4 - k + 1, 1], [1, k + 2], [k + 2, 6], [6, 4 - k + 1]][g]; }
 
-const humanTurn = () => !G.over && G.player === 0 && !ui.busy && !ui.animating;
+const humanTurn = () => !G.over && isHuman(G.player) && !ui.busy && !ui.animating;
 const canInsertNow = () => !(G.mand && G.usedInsert);
 
 function render() {
@@ -715,7 +739,7 @@ function render() {
   }
 
   document.getElementById("scores").innerHTML = [0, 1].map(pl =>
-    '<div class="player ' + (pl ? "cpu" : "you") + (G.player === pl && !G.over ? " on" : "") + '"><span class="who">' + (pl ? "Máquina" : "Tú") + '</span>' +
+    '<div class="player ' + (pl ? "cpu" : "you") + (G.player === pl && !G.over ? " on" : "") + '"><span class="who">' + nameOf(pl) + '</span>' +
     '<span class="big">' + G.scores[pl] + '</span><span class="small">' + (G.scores[pl] === 1 ? "punto" : "puntos") + ' · ' + G.cats[pl] + (G.cats[pl] === 1 ? " gato" : " gatos") + '</span></div>').join("");
 
   const left = G.nCats - G.cats[0] - G.cats[1];
@@ -730,15 +754,15 @@ function render() {
 
   const panel = document.getElementById("panel"), end = document.getElementById("end");
   if (G.over) {
-    const [a, c] = G.scores, msg = a > c ? "Ganaste" : a < c ? "Ganó la máquina" : "Empate";
+    const [a, c] = G.scores, msg = a === c ? "Empate" : (isHuman(a > c ? 0 : 1) ? "Ganaste" : "Ganó " + nameOf(a > c ? 0 : 1));
     end.hidden = false;
     end.className = "end";
     end.innerHTML = '<h2>' + msg + ', ' + a + ' a ' + c + '</h2><p>Se rescataron los ' + G.nCats + ' gatos en ' + G.turn + ' turnos.</p><div class="row"><button class="btn primary" id="btn-again">Jugar otra vez</button></div>';
     panel.innerHTML = "<h2>Partida terminada</h2>";
   } else {
     end.hidden = true;
-    if (G.player === 1) {
-      panel.innerHTML = '<h2>Juega la máquina</h2><p>' + (ui.drawn >= 0 ? "Tomó " + withArt(ui.drawn >> 2, true) + " de arriba del mazo y está eligiendo dónde insertarla." : "Está buscando su mejor jugada…") + '</p>' +
+    if (!isHuman(G.player)) {
+      panel.innerHTML = '<h2>Juega ' + nameOf(G.player) + '</h2><p>' + (ui.drawn >= 0 ? "Tomó " + withArt(ui.drawn >> 2, true) + " de arriba del mazo y está eligiendo dónde insertarla." : "Está buscando su mejor jugada…") + '</p>' +
         (ui.drawn >= 0 ? '<div class="drawn">' + cardSVG(ui.drawn, (ui.drawn & 3) * 90) + '</div>' : "");
     } else if (ui.drawn >= 0) {
       const code = rot(ui.drawn, ui.drawnQ);
@@ -761,21 +785,34 @@ function render() {
 
 // ---------- Turno de la máquina ----------
 const wait = ms => new Promise(r => setTimeout(r, ms));
+// Decide la jugada de la máquina que está en turno: fuerza bruta (aiAction/aiInsertion según G.level) o una red
+async function machineAction(drawn) {
+  const kind = PLAYERS[G.player];
+  if (kind.startsWith("rl:")) {
+    const model = await getModel(kind.slice(3));
+    const f = RL.chooseAction(model, G, drawn);
+    if (f.type === "rotate") return { type: "rotate", k: f.k, q: f.q };
+    return { type: "insert", p: f.p, code: ((drawn >= 0 ? drawn : G.deck[0]) & ~3) | f.q };
+  }
+  G.level = kind.slice(4);
+  if (drawn >= 0) { const b = aiInsertion(G, drawn); return { type: "insert", p: b.p, code: rot(drawn, b.q) }; }
+  const a = aiAction(G);
+  return a.type === "rotate" ? a : { type: "insert" };
+}
 async function machineTurn() {
-  if (G.over || G.player !== 1 || ui.busy) return;
+  if (G.over || isHuman(G.player) || ui.busy) return;
   ui.busy = true; render();
-  const startTurn = G.turn;
-  while (!G.over && G.player === 1) {
+  while (!G.over && !isHuman(G.player)) {
     await wait(450);
-    const a = aiAction(G);
+    const a = await machineAction(-1);
     if (a.type === "rotate") { await doRotate(a.k, a.q); render(); await wait(400); }
     else {
       ui.drawn = drawCard(); render(); await wait(700);
-      const best = aiInsertion(G, ui.drawn);
-      const code = rot(ui.drawn, best.q); ui.drawn = -1;
-      await doInsert(code, best.p); render(); await wait(400);
+      // la red ya eligió dónde ponerla en su plan; la fuerza bruta decide después de robar
+      const b = a.p !== undefined ? a : await machineAction(ui.drawn);
+      ui.drawn = -1;
+      await doInsert(b.code, b.p); render(); await wait(400);
     }
-    if (G.turn !== startTurn && G.player !== 1) break;
   }
   ui.busy = false; render();
 }
@@ -823,8 +860,11 @@ function demoGame(level) {
 function start(data) {
   const first = +document.getElementById("set-first").value;
   const mand = document.getElementById("set-mand").checked;
-  const level = document.getElementById("set-level").value;
-  if (data && data.G) { G = data.G; log = data.log || []; }
+  const mode = document.getElementById("set-mode").value;
+  PLAYERS = mode === "duel" ? [document.getElementById("set-p0").value, document.getElementById("set-level").value]
+                            : ["human", document.getElementById("set-level").value];
+  const level = PLAYERS[1].startsWith("opt:") ? PLAYERS[1].slice(4) : "turno";
+  if (data && data.G) { G = data.G; log = data.log || []; if (data.PLAYERS) PLAYERS = data.PLAYERS; }
   else if (location.hash === "#cadena" && !start.demoShown) {
     start.demoShown = true; G = demoGame(level);
     log = [{ text: "Posición de ejemplo: gira la carta de la fila 4, columna 3, 90° a la derecha; luego inserta la cruz por la derecha de la fila 1. Se ganan 4 gatos en cadena.", who: 0, gain: false }];
@@ -834,7 +874,15 @@ function start(data) {
   render(); machineTurn();
 }
 document.getElementById("btn-new").addEventListener("click", () => start());
+document.getElementById("set-mode").addEventListener("change", e => {
+  const duel = e.target.value === "duel";
+  document.getElementById("lbl-p0").hidden = !duel;
+  document.querySelector("#lbl-level").firstChild.textContent = duel ? "Máquina 2 " : "Máquina ";
+  const first = document.getElementById("set-first");
+  first.options[0].textContent = duel ? "Máquina 1" : "Tú"; first.options[1].textContent = duel ? "Máquina 2" : "La máquina";
+});
+loadModelIndex();
 document.getElementById("end").addEventListener("click", e => { if (e.target.closest("#btn-again")) start(); });
-window.claude?.hot?.snapshot?.(() => (ui.busy || ui.animating || ui.drawn >= 0 ? {} : { G, log }));
+window.claude?.hot?.snapshot?.(() => (ui.busy || ui.animating || ui.drawn >= 0 ? {} : { G, log, PLAYERS }));
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 </script>

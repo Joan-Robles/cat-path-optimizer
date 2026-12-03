@@ -7,3 +7,10 @@
 /cache/
 .rcpp_cache/
 results/*.rds
+
+# Etapa 2 (RL): binarios, pesos, datos y registros
+rl/*.dll
+rl/weights/
+rl/logs/
+rl/data/
+rl/__pycache__/
