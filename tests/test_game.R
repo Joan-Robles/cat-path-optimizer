@@ -239,6 +239,25 @@ test_that("game_params valida los parámetros", {
   expect_silent(game_params(cat_points = 1:15, rotation_mandatory = FALSE))
 })
 
+test_that("la partida termina tras stall_turns turnos por jugador sin ganar gatos", {
+  # Política que nunca captura: gira una curva a la derecha y luego a la izquierda
+  nula <- local({
+    k <- 0L
+    list(choose_action = function(state, allow_insert) {
+      k <<- k + 1L
+      cell <- which(apply(state$board, c(1, 2), card_type_of) == "curva", arr.ind = TRUE)[1, ]
+      list(type = "rotate", cell = unname(cell), angle = if (k %% 2 == 1) 90 else 270)
+    }, choose_insertion = function(state, card) list(pos = 5, angle = 0))
+  })
+  res1 <- play_game(game_params(), nula, n_players = 1, seed = 2)
+  expect_true(res1$stalled); expect_false(res1$completed); expect_equal(res1$turns, 3L)
+  res2 <- play_game(game_params(), nula, n_players = 2, seed = 2)
+  expect_true(res2$stalled); expect_equal(res2$turns, 6L); expect_equal(res2$cats_won, c(0L, 0L))
+  res5 <- play_game(game_params(stall_turns = 5), nula, n_players = 1, seed = 2)
+  expect_equal(res5$turns, 5L)
+  expect_error(game_params(stall_turns = 0), "stall_turns")
+})
+
 test_that("una partida en solitario con la política codiciosa rescata los 15 gatos", {
   res <- play_game(game_params(cat_points = 1:15), policy_greedy(), seed = 1)
   expect_true(res$completed)
