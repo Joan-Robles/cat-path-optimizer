@@ -1,4 +1,4 @@
 [
  {"id": "rl_fuerte", "file": "rl_fuerte.json", "name": "RL con amenazas (vs. fuerza bruta)"},
- {"id": "rl_general", "file": "rl_general.json", "name": "RL generalista (lee el estilo del rival)"}
+ {"id": "rl_general", "file": "rl_general.json", "name": "RL generalista, experimental (estilo del rival)"}
 ]

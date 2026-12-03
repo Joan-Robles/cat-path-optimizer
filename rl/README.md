@@ -75,7 +75,17 @@ Los agentes de una capa (sin búsqueda) se estancan entre −7 y −9 puntos. Co
 
 ### Liga de versiones
 
-(matriz pendiente: la liga corre al cierre de este commit y se agrega en el siguiente)
+`ladder.py weights/mc_fs4_b05.npz weights/mc_pool.npz zero opt1 opt2 --games 80`: todos contra todos, 80 partidas al azar pareadas por pareja (error estándar típico ±1,1). Diferencia media de puntos de la fila menos la columna; entre paréntesis, % de victorias de la fila.
+
+| | RL amenazas | RL generalista | Red nula | Turno completo | Rival (K = 60) | Balance |
+|---|---|---|---|---|---|---|
+| **RL amenazas** (`mc_fs4_b05`) | — | +2,5 (56) | +0,8 (51) | +2,9 (59) | +1,1 (50) | **+1,81** |
+| RL generalista (`mc_pool`) | −2,5 (39) | — | −2,6 (42) | +0,6 (50) | −4,2 (32) | −2,17 |
+| Red nula (búsqueda sin red) | −0,8 (40) | +2,6 (50) | — | +1,8 (56) | 0,0 (48) | +0,92 |
+| Turno completo (`opt1`) | −2,9 (30) | −0,6 (44) | −1,8 (35) | — | −4,4 (26) | −2,42 |
+| Rival, K = 60 (`opt2`) | −1,1 (41) | +4,2 (60) | 0,0 (49) | +4,4 (62) | — | +1,86 |
+
+El modelo con amenazas es el único que queda en positivo contra todos, incluido el nivel "rival" de la fuerza bruta, que cuesta diez veces más tiempo. El generalista con rasgos de estilo no funcionó: su red tiene poca señal (correlación 0,17 al fin del turno) y juega peor que la búsqueda sin red; el estilo del rival no compensa no ver las amenazas. La lectura es que, con este presupuesto, la información que falta es táctica (qué captura el rival en una acción), no estratégica (quién es el rival).
 
 ### Reto final
 
@@ -92,7 +102,7 @@ Los agentes de una capa (sin búsqueda) se estancan entre −7 y −9 puntos. Co
 ### Modelos del front (`web/models/`)
 
 1. **RL con amenazas** (`rl_fuerte.json`): conjunto 4, β = 0,5. El mejor contra la fuerza bruta.
-2. **RL generalista** (`rl_general.json`): conjunto 3, entrenado contra cuatro rivales distintos con los rasgos de estilo del rival. Su rendimiento contra cada rival está en la liga.
+2. **RL generalista, experimental** (`rl_general.json`): conjunto 3, entrenado contra cuatro rivales distintos con los rasgos de estilo del rival. Queda en el front como contraste: en la liga pierde con la red nula y con el modelo de amenazas. Un generalista que valga la pena necesita amenazas y estilo juntos, y una segunda iteración de política generalizada contra una liga que incluya al modelo de amenazas.
 
 ### Límites
 
