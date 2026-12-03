@@ -146,6 +146,8 @@ const DECK_COUNTS = [12, 9, 5, 4, 4, 2];
 const CAT_POINTS = [5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3];
 // Variante: las dos primeras cartas del mazo están a la vista de ambos jugadores
 const VISIBLE = 2;
+// Turnos seguidos (tres de cada jugador) sin ganar gatos tras los cuales termina la partida
+const STALL_TURNS = 6;
 const W_REACH = 0.001;
 
 // Código de carta = tipo*4 + rotación (cuartos de vuelta en sentido horario)
@@ -284,7 +286,8 @@ function newGame(first, mand, level) {
     const ring = Array(16).fill(0), pts = Array(16).fill(0);
     ring[0] = ring[8] = 2; ring[4] = ring[12] = 1; pts[4] = catDeck[0]; pts[12] = catDeck[1];
     const G = { codes, ring, pts, catDeck, catIdx: 2, deck, nUnknown: deck.length, scores: [0, 0], cats: [0, 0],
-      player: first, turn: 1, action: 1, usedInsert: false, nCats: CAT_POINTS.length, over: false, mand, level };
+      player: first, turn: 1, action: 1, usedInsert: false, nCats: CAT_POINTS.length, over: false, mand, level,
+      noCap: 0, turnCaptured: false, stalled: false };
     if (!pairsOf(G, comps(G.codes)).length) return G;
   }
 }
@@ -538,10 +541,16 @@ async function afterAction() {
     await animateRing(r.moves, r.born);
   }
   if (steps > 1) addLog("Reacción en cadena: " + totCats + " gatos y " + totPts + " puntos con una sola acción", pl, true);
+  if (totCats > 0) G.turnCaptured = true;
   ui.animating = false;
   G.action++;
   if (G.cats[0] + G.cats[1] >= G.nCats) { G.over = true; return; }
-  if (G.action > 2) { G.player = 1 - G.player; G.action = 1; G.usedInsert = false; if (G.player === firstPlayer()) G.turn++; }
+  if (G.action > 2) {
+    // Seis turnos seguidos (tres de cada uno) sin ganar gatos: la partida termina con el puntaje que haya
+    G.noCap = G.turnCaptured ? 0 : (G.noCap || 0) + 1; G.turnCaptured = false;
+    if (G.noCap >= STALL_TURNS) { G.over = true; G.stalled = true; addLog("Seis turnos seguidos sin rescatar gatos: la partida termina", pl, true); return; }
+    G.player = 1 - G.player; G.action = 1; G.usedInsert = false; if (G.player === firstPlayer()) G.turn++;
+  }
 }
 const firstPlayer = () => G.first;
 function doRotate(k, q) {
@@ -720,7 +729,7 @@ function render() {
 
   const left = G.nCats - G.cats[0] - G.cats[1];
   document.getElementById("status").innerHTML = '<span>Turno <b>' + G.turn + '</b></span><span>Acción <b>' + Math.min(G.action, 2) + ' de 2</b></span>' +
-    '<span>Gatos por rescatar <b>' + left + '</b></span><span>Mazo <b>' + G.deck.length + '</b> cartas</span>';
+    '<span>Gatos por rescatar <b>' + left + '</b></span><span>Mazo <b>' + G.deck.length + '</b> cartas</span>' + (G.noCap ? '<span>Turnos sin capturas <b>' + G.noCap + ' de ' + STALL_TURNS + '</b></span>' : '');
 
   const vis = G.deck.slice(0, VISIBLE);
   document.getElementById("deck").innerHTML = '<h2>Mazo</h2><div class="deckrow">' + vis.map((c, i) =>
@@ -733,7 +742,7 @@ function render() {
     const [a, c] = G.scores, msg = a > c ? "Ganaste" : a < c ? "Ganó la máquina" : "Empate";
     end.hidden = false;
     end.className = "end";
-    end.innerHTML = '<h2>' + msg + ', ' + a + ' a ' + c + '</h2><p>Se rescataron los ' + G.nCats + ' gatos en ' + G.turn + ' turnos.</p><div class="row"><button class="btn primary" id="btn-again">Jugar otra vez</button></div>';
+    end.innerHTML = '<h2>' + msg + ', ' + a + ' a ' + c + '</h2><p>' + (G.stalled ? 'Seis turnos seguidos sin rescatar gatos; quedaban ' + left + ' en el anillo o por salir.' : 'Se rescataron los ' + G.nCats + ' gatos en ' + G.turn + ' turnos.') + '</p><div class="row"><button class="btn primary" id="btn-again">Jugar otra vez</button></div>';
     panel.innerHTML = "<h2>Partida terminada</h2>";
   } else {
     end.hidden = true;
@@ -818,7 +827,8 @@ const DEMO_CADENA = {
 };
 function demoGame(level) {
   const d = JSON.parse(JSON.stringify(DEMO_CADENA));
-  return Object.assign(d, { player: 0, first: 0, action: 1, usedInsert: false, nCats: CAT_POINTS.length, over: false, mand: false, level });
+  return Object.assign(d, { player: 0, first: 0, action: 1, usedInsert: false, nCats: CAT_POINTS.length, over: false, mand: false, level,
+    noCap: 0, turnCaptured: false, stalled: false });
 }
 function start(data) {
   const first = +document.getElementById("set-first").value;

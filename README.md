@@ -13,7 +13,7 @@ Según el reglamento oficial:
   - *Insertar:* se roba la carta de arriba del mazo y se mete por una de las 16 posiciones del borde, empujando la fila o la columna. La carta que sale por el extremo opuesto va al fondo del mazo.
 - **Rotación obligatoria (variante, parámetro):** `rotation_mandatory = TRUE` obliga a que una de las dos acciones sea un giro. El juego real no la exige.
 - **Captura:** después de cada acción se ganan todos los gatos conectados a un hogar por un camino continuo de canaletas. Por cada gato ganado, su hogar avanza un lugar en sentido horario y entra un gato nuevo un lugar más allá del gato ganado; si la posición está ocupada, se salta. Después se vuelve a revisar el tablero, porque puede haber reacciones en cadena.
-- **Fin:** cuando se ganan todos los gatos. En solitario se cuentan los turnos (escala del reglamento: 7 o menos es la mejor marca).
+- **Fin:** cuando se ganan todos los gatos, o cuando pasan 3 turnos seguidos de cada jugador (6 en total con dos jugadores) sin que nadie gane un gato; entonces vale el puntaje que haya (`stall_turns`). En solitario se cuentan los turnos (escala del reglamento: 7 o menos es la mejor marca).
 
 ## Convenciones
 
@@ -37,6 +37,7 @@ params <- game_params(
 | `cat_points` | 15 gatos: 5 de 5, 5 de 4 y 5 de 3 puntos | Juego real. Se barajan al empezar. En solitario no cambia el resultado, porque se cuentan turnos. |
 | `rotation_mandatory` | `FALSE` | Juego real: se puede insertar dos veces. `TRUE` es una variante. |
 | `corner_elbows` | `TRUE` | Reglamento original. |
+| `stall_turns` | `3` | Turnos seguidos de cada jugador sin ganar gatos tras los cuales termina la partida. |
 
 ## Decisiones donde el reglamento no es explícito
 
