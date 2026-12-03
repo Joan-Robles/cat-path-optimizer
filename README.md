@@ -70,7 +70,7 @@ Una política es una lista con `choose_action(state, allow_insert)` y `choose_in
 
 ## Juego web
 
-`web/index.html` es una página independiente para jugar contra la máquina, con las reglas portadas a JavaScript y marcador de puntos por jugador. Variante de la web: las dos primeras cartas del mazo están a la vista de los dos jugadores.
+`web/index.html` es una página independiente para jugar contra la máquina, con las reglas portadas a JavaScript y marcador de puntos por jugador. Variante de la web: las dos primeras cartas del mazo están a la vista de los dos jugadores. Tiene dos modos: **tú contra la máquina** y **máquina contra máquina**, con un selector de modelo por máquina (fuerza bruta en tres niveles y los agentes de aprendizaje por refuerzo de `web/models/`, que corren en el navegador con `web/rl.js`) y un control de velocidad.
 
 Las reacciones en cadena se animan paso a paso y cada gato suma sus puntos. El enlace del juego con `#cadena` al final abre una posición de ejemplo en la que un giro y una inserción ganan 4 gatos en cadena. Esa misma posición está en `tests/test_game.R`, y el motor en R, el de C++ y el de la web dan la misma secuencia de capturas.
 
@@ -83,6 +83,10 @@ Niveles de la máquina:
 - **Una acción a la vez:** como la codiciosa.
 
 En 34 partidas de la máquina nueva contra "Busca el turno completo", alternando quién empieza, la nueva ganó 30, empató 2 y perdió 2, con 14 puntos más de media (de 60 en juego). Tarda alrededor de 1,3 s por decisión (máximo 3 s); la anterior, menos de 0,1 s.
+
+## Etapa 2: aprendizaje por refuerzo
+
+En `rl/` está el motor en C++ llamable desde Python, el agente de valor de post-estados con TD(λ) y búsqueda de dos capas, la evaluación Monte Carlo con regresión, la liga de versiones y el reto final contra la fuerza bruta. El diseño, con las secciones de Sutton y Barto de donde sale cada pieza, y los resultados están en [`rl/README.md`](rl/README.md).
 
 ## Espacio de jugadas y posiciones
 
@@ -193,6 +197,8 @@ Rscript -e 'testthat::test_file("tests/test_fast.R")'
 | `src/engine.cpp` | Motor rápido en C++: capturas, inserción y búsqueda. |
 | `bench.R` | Banco de pruebas pareado de políticas en solitario. |
 | `main.R` | Ejemplo de uso y comparación de políticas. |
-| `web/index.html` | Juego web contra la máquina (reglas, búsqueda y animaciones en JavaScript). |
+| `web/index.html` | Juego web: tú contra la máquina o máquina contra máquina (reglas, búsqueda y animaciones en JavaScript). |
+| `web/rl.js`, `web/models/` | Agentes de aprendizaje por refuerzo en el navegador: rasgos, red y búsqueda; modelos exportados en JSON. |
+| `rl/` | Etapa 2: motor en C++ para Python, agente TD(λ), evaluación Monte Carlo, liga y reto final (ver `rl/README.md`). |
 | `tests/test_game.R` | Pruebas del motor. |
 | `tests/test_fast.R` | Equivalencia del motor rápido con el motor en R. |

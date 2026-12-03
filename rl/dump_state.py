@@ -18,7 +18,7 @@ for _ in range(a.moves):
     g.apply(g.opt_action(1))
 info = g.info(); b = g.board()
 out = dict(board=b, info=info)
-for fs in (1, 2):
+for fs in (1, 2, 3, 4):
     set_featset(fs)
     out["features_%d" % fs] = [float(x) for x in g.features(info["player"])]
     ids, rews, F = g.afterstates()

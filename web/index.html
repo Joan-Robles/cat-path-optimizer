@@ -122,6 +122,7 @@ header p { margin: 2px 0 0; color: var(--muted) }
         <label>Empieza <select id="set-first"><option value="0">Tú</option><option value="1">La máquina</option></select></label>
         <label id="lbl-level">Máquina <select id="set-level" class="kind"><option value="opt:rival">Fuerza bruta: piensa en tu respuesta</option><option value="opt:turno">Fuerza bruta: turno completo</option><option value="opt:accion">Fuerza bruta: una acción</option></select></label>
         <label id="lbl-p0" hidden>Máquina 1 <select id="set-p0" class="kind"><option value="opt:turno">Fuerza bruta: turno completo</option><option value="opt:rival">Fuerza bruta: piensa en tu respuesta</option><option value="opt:accion">Fuerza bruta: una acción</option></select></label>
+        <label>Velocidad <select id="set-speed"><option value="1">Normal</option><option value="3">Rápida</option><option value="8">Muy rápida</option></select></label>
         <label><input type="checkbox" id="set-mand"> Variante: una acción debe ser un giro</label>
         <button class="btn" id="btn-new">Nueva partida</button>
       </div>
@@ -290,7 +291,7 @@ function newGame(first, mand, level) {
     ring[0] = ring[8] = 2; ring[4] = ring[12] = 1; pts[4] = catDeck[0]; pts[12] = catDeck[1];
     const G = { codes, ring, pts, catDeck, catIdx: 2, deck, nUnknown: deck.length, scores: [0, 0], cats: [0, 0],
       player: first, turn: 1, action: 1, usedInsert: false, nCats: CAT_POINTS.length, over: false, mand, level,
-      noCap: 0, turnCaptured: false, stalled: false };
+      noCap: 0, turnCaptured: false, stalled: false, acts: [0, 0], ins: [0, 0], turns: [0, 0], denies: [0, 0], ptsBy: [0, 0] };
     if (!pairsOf(G, comps(G.codes)).length) return G;
   }
 }
@@ -566,6 +567,8 @@ async function afterAction() {
   }
   if (steps > 1) addLog("Reacción en cadena: " + totCats + " gatos y " + totPts + " puntos con una sola acción", pl, true);
   if (totCats > 0) G.turnCaptured = true;
+  // estilo de juego: acciones, inserciones y puntos por jugador (lo usan los agentes de RL)
+  G.acts[pl]++; if (ui.lastWasInsert) G.ins[pl]++; G.ptsBy[pl] += totPts; ui.lastWasInsert = false;
   ui.animating = false;
   G.action++;
   if (G.cats[0] + G.cats[1] >= G.nCats) { G.over = true; return; }
@@ -574,6 +577,8 @@ async function afterAction() {
     G.noCap = G.turnCaptured ? 0 : (G.noCap || 0) + 1; G.turnCaptured = false;
     if (G.noCap >= STALL_TURNS) { G.over = true; G.stalled = true; addLog("Seis turnos seguidos sin rescatar gatos: la partida termina", pl, true); return; }
     G.player = 1 - G.player; G.action = 1; G.usedInsert = false; if (G.player === firstPlayer()) G.turn++;
+    // bloqueo: el que terminó dejó al otro sin captura posible en una acción
+    G.turns[pl]++; if (oppBest(toSearch(G), 1, true, G.mand, 0) <= 0) G.denies[pl]++;
   }
 }
 const firstPlayer = () => G.first;
@@ -587,7 +592,7 @@ function doRotate(k, q) {
 }
 function drawCard() { const c = G.deck.shift(); if (G.nUnknown > 0) G.nUnknown--; return c; }
 function doInsert(code, p) {
-  const ex = insert(G.codes, p, code); G.deck.push(ex); G.usedInsert = true;
+  const ex = insert(G.codes, p, code); G.deck.push(ex); G.usedInsert = true; ui.lastWasInsert = true;
   ui.anim = null; ui.flash = laneOf(p);
   addLog(did(G.player, "Insertaste", "insertó") + " " + withArt(code >> 2) + " " + posName(p) + "; salió " + withArt(ex >> 2), G.player);
   return afterAction();
@@ -596,8 +601,12 @@ function doInsert(code, p) {
 // ---------- Animación de capturas ----------
 // Duraciones en ms: camino, gato que lo recorre, hogar que avanza, gato nuevo que entra
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const T = REDUCED ? { settle: 0, trail: 300, walk: 0, home: 0, born: 0, pause: 200 }
-                  : { settle: 380, trail: 2000, walk: 1000, home: 1100, born: 1000, pause: 250 };
+const T_BASE = REDUCED ? { settle: 0, trail: 300, walk: 0, home: 0, born: 0, pause: 200 }
+                       : { settle: 380, trail: 2000, walk: 1000, home: 1100, born: 1000, pause: 250 };
+const T = Object.assign({}, T_BASE);
+// Velocidad: divide pausas y animaciones (útil en máquina contra máquina)
+let SPEED = 1;
+function setSpeed(k) { SPEED = k; for (const key in T_BASE) T[key] = Math.round(T_BASE[key] / k); }
 const SVGNS = "http://www.w3.org/2000/svg";
 function tween(ms, fn) {
   return new Promise(res => {
@@ -812,15 +821,15 @@ async function machineTurn() {
   if (G.over || isHuman(G.player) || ui.busy) return;
   ui.busy = true; render();
   while (!G.over && !isHuman(G.player)) {
-    await wait(450);
+    await wait(450 / SPEED);
     const a = await machineAction(-1);
-    if (a.type === "rotate") { await doRotate(a.k, a.q); render(); await wait(400); }
+    if (a.type === "rotate") { await doRotate(a.k, a.q); render(); await wait(400 / SPEED); }
     else {
-      ui.drawn = drawCard(); render(); await wait(700);
+      ui.drawn = drawCard(); render(); await wait(700 / SPEED);
       // la red ya eligió dónde ponerla en su plan; la fuerza bruta decide después de robar
       const b = a.p !== undefined ? a : await machineAction(ui.drawn);
       ui.drawn = -1;
-      await doInsert(b.code, b.p); render(); await wait(400);
+      await doInsert(b.code, b.p); render(); await wait(400 / SPEED);
     }
   }
   ui.busy = false; render();
@@ -865,7 +874,7 @@ const DEMO_CADENA = {
 function demoGame(level) {
   const d = JSON.parse(JSON.stringify(DEMO_CADENA));
   return Object.assign(d, { player: 0, first: 0, action: 1, usedInsert: false, nCats: CAT_POINTS.length, over: false, mand: false, level,
-    noCap: 0, turnCaptured: false, stalled: false });
+    noCap: 0, turnCaptured: false, stalled: false, acts: [0, 0], ins: [0, 0], turns: [0, 0], denies: [0, 0], ptsBy: [0, 0] });
 }
 function start(data) {
   const first = +document.getElementById("set-first").value;
@@ -884,6 +893,7 @@ function start(data) {
   render(); machineTurn();
 }
 document.getElementById("btn-new").addEventListener("click", () => start());
+document.getElementById("set-speed").addEventListener("change", e => setSpeed(+e.target.value));
 document.getElementById("set-mode").addEventListener("change", e => {
   const duel = e.target.value === "duel";
   document.getElementById("lbl-p0").hidden = !duel;

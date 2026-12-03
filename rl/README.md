@@ -30,6 +30,9 @@ Pregunta: ¿un agente entrenado con los métodos de Sutton y Barto (*Reinforceme
 - **Rival de entrenamiento.** El optimizador de turno completo (`nivel 1`), que es exacto en el puntaje esperado del turno. Tarda 2 ms por decisión en C++, así que una partida de entrenamiento cuesta unos 30 ms. El nivel 2 ("piensa en tu respuesta") se usa para evaluar.
 - **Fin por falta de capturas.** Tres turnos seguidos de cada jugador sin ganar gatos terminan la partida con el puntaje que haya (y hay un tope de 40 turnos por seguridad).
 - **Representación, paso a paso.** Conjunto 1: los 302 rasgos de arriba. Conjunto 2 (`--featset 2`): además, la matriz de conectividad del anillo, 16 × 16 simétrica (120 pares): 1 si dos posiciones del borde están unidas por canaletas del tablero. Es la forma bilineal del tablero vista desde el borde: dice qué gato puede llegar a qué hogar y qué entradas comparten red (potencial de cadenas).
+- **Conjunto 3: estilo del rival.** Seis rasgos que resumen la partida en curso, para los dos jugadores: proporción de inserciones, puntos por turno y tasa de bloqueo (turnos tras los cuales dejó al otro sin captura posible en una acción). Permiten que un mismo modelo se adapte al rival que tiene enfrente (`--featset 3`).
+- **Conjunto 4: amenazas exactas.** Dos rasgos: lo máximo que el siguiente en mover captura con una sola acción (el rival al fin del turno, yo a mitad). Son el único rasgo caro (unos 100 µs por hoja: 0,8 s por decisión con búsqueda de dos capas) y le dan a la red justo la pieza que la geometría del tablero no deja ver: cuánto cuesta dejarle puntos al rival (`--featset 4`).
+- **Evaluación Monte Carlo y regresión (caps. 4–5).** `collect.py` juega miles de partidas en paralelo con una política fija contra un rival (o un conjunto de rivales) y guarda cada post-estado con su retorno realizado G = (diferencia final − diferencia actual) / 10. `regress.py` ajusta la red a G con Adam, minilotes y validación por partidas. Es una iteración de política generalizada: evaluar la política actual y luego actuar greedy respecto a V. Mide además si los rasgos tienen señal (correlación en validación), independiente de la velocidad del aprendizaje en línea.
 - **Aprendizaje por lotes (6.3).** `--replay-every N` guarda las transiciones greedy (x, r, x′) y cada N partidas hace pasadas de TD(0) por minilotes sobre todas, con los objetivos calculados con una copia congelada de la red y pesos movidos con Adam. El libro muestra que TD por lotes converge a la estimación de certeza-equivalencia: usa mejor la experiencia que una sola pasada en línea.
 
 ## Cómo correr
@@ -59,4 +62,38 @@ El último renglón es un hallazgo: la búsqueda sobre el turno sin ninguna red 
 
 Los agentes de una capa (sin búsqueda) se estancan entre −7 y −9 puntos. Con búsqueda de dos capas y la red en las hojas, las corridas van entre +0,5 y +2,0 en las primeras 3 000 partidas: la red todavía no supera a la red nula.
 
-(resultados finales pendientes)
+### Representaciones, una a la vez
+
+| Modelo | Datos | Señal de la red (correlación en validación, fin de turno) | Contra turno completo, búsqueda de dos capas |
+|---|---|---|---|
+| TD(λ) en línea, conjuntos 1 y 2 | 3 000–20 000 partidas vs turno completo | — | +0,5 a +2,0 (no supera la red nula) |
+| Regresión Monte Carlo, conjunto 2 | 4 000 partidas vs turno completo, 30 627 post-estados | 0,05–0,15 | no supera la red nula con ningún β |
+| **Regresión Monte Carlo, conjunto 4 (amenazas)** | 2 500 partidas vs turno completo, 18 920 post-estados | **0,31** (0,52 en todos los post-estados) | **+3,3 ± 0,7** (β = 1), **+3,8 ± 0,7** (β = 0,5); 200 partidas |
+| Regresión Monte Carlo, conjunto 3 (estilo), rivales mixtos | 4 000 partidas vs una acción, turno completo, rival y red nula; 35 859 post-estados | 0,15–0,18 (0,36 en todos los post-estados) | ver la liga |
+
+β escala el valor de la red en la búsqueda (`bake_beta.py` lo fija dentro de los pesos). La lectura: la geometría del tablero (conjuntos 1 y 2) no deja ver cuánto cuesta regalarle puntos al rival; con el rasgo exacto de amenaza a una acción la red aprende justo eso, y es el primer modelo que supera a la búsqueda sin red. El precio es el tiempo: 12 s de agente por partida (2,5 s por primera acción en el navegador).
+
+### Liga de versiones
+
+(matriz pendiente: la liga corre al cierre de este commit y se agrega en el siguiente)
+
+### Reto final
+
+`challenge.py weights/mc_fs4_b05.npz --minutes 30 --opp 1 --ply 2`, 10 procesos (la recolección del generalista corría en paralelo), repartos al azar distintos en cada partida, alternando quién empieza. El rasgo de amenazas limita el ritmo a 0,6 partidas por segundo: **1 360 partidas** en 30 minutos.
+
+| | Partidas | Gana el RL | Empata | Pierde | Diferencia media (RL menos fuerza bruta) | Mediana |
+|---|---|---|---|---|---|---|
+| Todas | 1 360 | 61,8 % | 7,3 % | 31,0 % | **+3,73 ± 0,26** | +4 |
+| Empieza la fuerza bruta | 680 | 48,5 % | 7,9 % | 43,5 % | +0,73 ± 0,34 | 0 |
+| Empieza el RL | 680 | 75,0 % | 6,6 % | 18,4 % | +6,73 ± 0,35 | +6 |
+
+(± es el error estándar.) Los histogramas están en [`web/reto_final.svg`](../web/reto_final.svg) (`histograms.py`) y los datos en `results/challenge_final.csv`. Empezar vale unos 6 puntos en este juego: el RL gana con claridad cuando empieza y queda ligeramente por encima cuando empieza la fuerza bruta.
+
+### Modelos del front (`web/models/`)
+
+1. **RL con amenazas** (`rl_fuerte.json`): conjunto 4, β = 0,5. El mejor contra la fuerza bruta.
+2. **RL generalista** (`rl_general.json`): conjunto 3, entrenado contra cuatro rivales distintos con los rasgos de estilo del rival. Su rendimiento contra cada rival está en la liga.
+
+### Límites
+
+El presupuesto fue de cinco horas, así que se hizo una sola iteración de política generalizada por modelo (evaluar la política de búsqueda sin red y ajustar V); la siguiente mejora natural es recolectar con la política nueva y reajustar. El rasgo de amenazas es exacto pero caro; una versión aproximada (red auxiliar) daría el mismo juego a diez veces la velocidad.

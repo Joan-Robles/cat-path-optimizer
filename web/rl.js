@@ -35,6 +35,12 @@ const RL = (() => {
     f.push(extra.sc[0] / 60, extra.sc[1] / 60, Math.max(-1, Math.min(1, (extra.sc[0] - extra.sc[1]) / 30)));
     f.push(s.toWin / 15, extra.actLeft > 0 ? 1 : 0, extra.actLeft === 2 ? 1 : 0, extra.usedInsert ? 1 : 0, extra.noCap / STALL);
     if (featset >= 2) for (let p = 0; p < 16; p++) for (let q = p + 1; q < 16; q++) f.push(er[p] >= 0 && er[p] === er[q] ? 1 : 0);
+    if (featset >= 3) for (const v of extra.style || [0, 0, 0, 0, 0, 0]) f.push(v);
+    if (featset >= 4) {
+      // Amenazas exactas a una acción: lo que captura el siguiente en mover (el rival al fin de turno; yo a mitad)
+      const nxt = s.toWin > 0 ? oppBest(s, 1, true, false, 0) : 0;
+      if (extra.actLeft > 0) f.push(0, nxt / 10); else f.push(nxt / 10, 0);
+    }
     return f;
   }
 
@@ -49,22 +55,29 @@ const RL = (() => {
     return z;
   }
 
+  // Estilo de juego de los dos jugadores en la partida, desde el punto de vista de `pl`:
+  // [inserciones/acción, puntos/turno/10, bloqueos/turno] míos y del rival
+  function styleOf(G, pl) {
+    const one = p => [G.acts[p] ? G.ins[p] / G.acts[p] : 0, G.turns[p] ? G.ptsBy[p] / G.turns[p] / 10 : 0, G.turns[p] ? G.denies[p] / G.turns[p] : 0];
+    return G.acts ? one(pl).concat(one(1 - pl)) : [0, 0, 0, 0, 0, 0];
+  }
+
   // Valor de un estado final del turno (le toca al rival): recompensa del turno + V, o solo la recompensa si terminó
-  function endValue(model, st, g, sc, noCap) {
+  function endValue(model, st, g, sc, noCap, style) {
     const scAfter = [sc[0] + g, sc[1]];
     if (st.toWin <= 0) return g / SCALE;
-    return g / SCALE + value(model, features(st, { sc: scAfter, actLeft: 0, usedInsert: false, noCap }, model.featset));
+    return g / SCALE + value(model, features(st, { sc: scAfter, actLeft: 0, usedInsert: false, noCap, style }, model.featset));
   }
 
   // Elige la acción de la máquina con búsqueda de dos capas en la primera acción y de una en la segunda
   function chooseAction(model, G, drawn) {
-    const s = toSearch(G), sc = [G.scores[G.player], G.scores[1 - G.player]], noCap = G.noCap || 0;
+    const s = toSearch(G), sc = [G.scores[G.player], G.scores[1 - G.player]], noCap = G.noCap || 0, style = styleOf(G, G.player);
     if (drawn >= 0) s.b = { front: [drawn >> 2].concat(s.b.front), unk: s.b.unk, known: s.b.known };
     if (G.action === 1 && drawn < 0) {
       const seqs = turnEnds(s, 2, !(G.mand && G.usedInsert), G.mand, false);
       const best = new Map();
       for (const e of seqs) {
-        const v = endValue(model, e.st, e.g, sc, noCap);
+        const v = endValue(model, e.st, e.g, sc, noCap, style);
         const cur = best.get(e.fkey);
         if (!cur || v > cur.v) best.set(e.fkey, { first: e.first, v });
       }
@@ -81,7 +94,7 @@ const RL = (() => {
       const scAfter = [sc[0] + c.g, sc[1]];
       let v;
       if (c.st.toWin <= 0) v = c.g / SCALE;
-      else v = c.g / SCALE + value(model, features(c.st, { sc: scAfter, actLeft: left - 1, usedInsert: c.a.type === "insert" || G.usedInsert, noCap }, model.featset));
+      else v = c.g / SCALE + value(model, features(c.st, { sc: scAfter, actLeft: left - 1, usedInsert: c.a.type === "insert" || G.usedInsert, noCap, style }, model.featset));
       out.push({ first: c.a, v });
     }
     return pickBest(out).first;

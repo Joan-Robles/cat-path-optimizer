@@ -19,7 +19,7 @@ ap.add_argument("--featset", type=int, default=2, help="1 recorta a 304 rasgos, 
 ap.add_argument("--seed", type=int, default=0)
 a = ap.parse_args()
 d = np.load(a.data); X, G, END, GID = d["X"], d["G"], d["END"], d["GID"]
-X = X[:, :{1: 304, 2: 424, 3: 432}[a.featset]]
+X = X[:, :{1: 304, 2: 424, 3: 432, 4: 432}[a.featset]]
 rng = np.random.default_rng(a.seed)
 games = np.unique(GID); rng.shuffle(games); val_games = set(games[: len(games) // 5].tolist())
 val = np.array([g in val_games for g in GID]); tr = ~val

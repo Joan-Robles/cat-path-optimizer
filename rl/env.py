@@ -19,7 +19,7 @@ _LIB = None
 def lib():
     global _LIB
     if _LIB is None:
-        _LIB = C.CDLL(os.path.join(_DIR, os.environ.get("ENGINE_DLL", "engine_v4.dll")))
+        _LIB = C.CDLL(os.path.join(_DIR, os.environ.get("ENGINE_DLL", "engine.dll")))
         L = _LIB
         L.fe_nf.restype = C.c_int
         L.fe_set_featset.restype = C.c_int

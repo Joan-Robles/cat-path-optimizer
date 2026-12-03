@@ -193,6 +193,17 @@ static std::vector<Outcome> outcomes(const Belief &b) {
 
 static int distinct_vals(const S &s) { int n = 0; for (int i = 0; i < s.ncv; i++) if (s.cc[i] > 0) n++; return n; }
 
+// Lo más que se puede ganar con una sola acción desde s (giros, e inserción de la carta visible de arriba)
+static double best_one_s(const S &s, bool canIns) {
+  double best = 0;
+  for (int k = 0; k < 16; k++) for (int i = 0; i < NRQ[s.codes[k]]; i++) { S s2 = s; s2.codes[k] = rot(s.codes[k], RQ[s.codes[k]][i]); Res r = resolve_s(s2); if (r.pts > best) best = r.pts; }
+  if (canIns && s.b.nf > 0) {
+    int t = s.b.front[0];
+    for (int i = 0; i < NDQ[t * 4]; i++) for (int p = 0; p < 16; p++) { S s2 = s; insert_card(s2.codes, p, rot(t * 4, DQ[t * 4][i])); Res r = resolve_s(s2); if (r.pts > best) best = r.pts; }
+  }
+  return best;
+}
+
 static double V(const S &s, int left, bool canIns, bool mand);
 
 // Estados en que los gatos nuevos `rel` toman cada valor posible, sin reemplazo, con su probabilidad
@@ -479,8 +490,8 @@ static int opt_rival(Game &g, int K) {
 
 // ---------------------------------------------------------------- rasgos para el agente
 // Conjuntos de rasgos: 1 = base (302); 2 = base + matriz de conectividad del anillo (16 x 16 simétrica, 120 pares);
-// 3 = 2 + estilo de juego de los dos jugadores en la partida (6)
-static const int NF_BASE = 302, NF_RING = 120, NF_STYLE = 6;
+// 3 = 2 + estilo de juego de los dos jugadores en la partida (6); 4 = 3 + amenazas exactas a una acción (2)
+static const int NF_BASE = 302, NF_RING = 120, NF_STYLE = 6, NF_THREAT = 2;
 static int FEATSET = 1;
 static int NF = 304;
 
@@ -529,6 +540,15 @@ static void features_s(const S &s, float *f) {
     for (int p = 0; p < 16; p++) for (int q = p + 1; q < 16; q++) f[i++] = (er[p] >= 0 && er[p] == er[q]) ? 1.f : 0.f;
   }
   if (FEATSET >= 3) for (int j = 0; j < 6; j++) f[i++] = (float) s.style[j];
+  if (FEATSET >= 4) {
+    // Amenazas exactas: lo que capturaría el siguiente en mover con una acción, y lo que capturaría yo.
+    // Al fin de turno (actLeft 0) mueve el rival; a mitad de turno sigo yo. Se guardan como [rival, yo].
+    unsigned saved = CAPMASK;
+    double nxt = s.toWin > 0 ? best_one_s(s, true) : 0;
+    CAPMASK = saved;
+    if (s.actLeft > 0) { f[i++] = 0.f; f[i++] = (float) (nxt / 10.0); }
+    else { f[i++] = (float) (nxt / 10.0); f[i++] = 0.f; }
+  }
   // relleno hasta NF
   while (i < NF) f[i++] = 0.f;
 }
@@ -536,7 +556,7 @@ static void features_s(const S &s, float *f) {
 // ---------------------------------------------------------------- API en C
 API int fe_nf() { return NF; }
 // Elige el conjunto de rasgos (1 o 2); devuelve su longitud
-API int fe_set_featset(int k) { FEATSET = k < 2 ? 1 : (k == 2 ? 2 : 3); NF = FEATSET == 1 ? 304 : (FEATSET == 2 ? 424 : 432); return NF; }
+API int fe_set_featset(int k) { FEATSET = k < 2 ? 1 : (k > 4 ? 4 : k); NF = FEATSET == 1 ? 304 : (FEATSET == 2 ? 424 : 432); return NF; }
 API void fe_set_w_reach(double w) { W_REACH = w; }
 API void fe_set_adaptive(int a) { ADAPTIVE = a; }
 
