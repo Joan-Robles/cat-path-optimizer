@@ -82,6 +82,8 @@ header p { margin: 2px 0 0; color: var(--muted) }
 .btn:disabled { opacity: .45; cursor: not-allowed }
 .opt { display: grid; gap: 4px; justify-items: center; border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 6px; cursor: pointer; font: 500 13px var(--font-body); color: var(--ink) }
 .opt:hover { border-color: var(--sel) }
+.opt.on { border: 2px solid var(--sel); padding: 5px }
+.slot.chosen { background: var(--lane); outline: 3px solid var(--sel); outline-offset: 2px }
 .opt svg { width: 64px; height: 64px; display: block }
 .drawn svg { width: 96px; height: 96px; display: block }
 .deckrow { display: flex; flex-wrap: wrap; gap: 14px; align-items: end }
@@ -546,7 +548,7 @@ async function loadModelIndex() {
     }
   } catch (e) { /* sin modelos de RL (por ejemplo, al abrir el archivo local) */ }
 }
-const newUi = () => ({ sel: -1, drawn: -1, drawnQ: 0, busy: false, animating: false, flash: [], anim: null, hidden: new Set(), born: new Set() });
+const newUi = () => ({ sel: -1, drawn: -1, drawnQ: 0, slot: -1, busy: false, animating: false, flash: [], anim: null, hidden: new Set(), born: new Set() });
 let G, ui = newUi(), log = [];
 function addLog(text, who, gain) { log.unshift({ text, who, gain }); log = log.slice(0, 40); }
 // Resuelve las capturas paso a paso, animando cada una
@@ -745,10 +747,11 @@ function render() {
     const what = G.ring[p] === 1 ? "gato" : G.ring[p] === 2 ? "hogar" : "vacía";
     let inner = ui.hidden.has(p) ? '<span class="dot"></span>' : G.ring[p] === 1 ? CAT + '<span class="pts">' + G.pts[p] + '</span>' : G.ring[p] === 2 ? HOME : '<span class="dot"></span>';
     if (target) inner += '<span class="arrow">' + ARROWS[p >> 2] + '</span>';
-    h += '<button class="slot' + (target ? " target" : "") + (ui.born.has(p) ? " born" : "") + '" data-p="' + p + '" style="grid-row:' + r + ';grid-column:' + c +
+    h += '<button class="slot' + (target ? " target" : "") + (target && p === ui.slot ? " chosen" : "") + (ui.born.has(p) ? " born" : "") + '" data-p="' + p + '" style="grid-row:' + r + ';grid-column:' + c +
       '" aria-label="Posición ' + (p + 1) + ': ' + what + (target ? ", insertar " + posName(p) : "") + '"' + (target ? "" : " tabindex=\"-1\"") + '>' + inner + '</button>';
   }
   b.innerHTML = h;
+  if (ui.slot >= 0 && ui.drawn >= 0 && humanTurn()) laneOf(ui.slot).forEach(k => b.querySelector('[data-k="' + k + '"]').classList.add("lane"));
   if (ui.anim) {
     const el = b.querySelector('[data-k="' + ui.anim.k + '"] .card-rot');
     const to = (G.codes[ui.anim.k] & 3) * 90;
@@ -782,10 +785,14 @@ function render() {
     if (!isHuman(G.player)) {
       panel.innerHTML = '<h2>Juega ' + nameOf(G.player) + '</h2><p>' + (ui.drawn >= 0 ? "Tomó " + withArt(ui.drawn >> 2, true) + " de arriba del mazo y está eligiendo dónde insertarla." : "Está buscando su mejor jugada…") + '</p>' +
         (ui.drawn >= 0 ? '<div class="drawn">' + cardSVG(ui.drawn, (ui.drawn & 3) * 90) + '</div>' : "");
+    } else if (ui.drawn >= 0 && ui.slot < 0) {
+      panel.innerHTML = '<h2>Elige por dónde entra</h2><p>Toca una casilla del borde: la carta empuja esa fila o columna y la que sale va al fondo del mazo. Después eliges la orientación.</p>' +
+        '<div class="row"><div class="drawn">' + cardSVG(ui.drawn, (ui.drawn & 3) * 90) + '</div></div>';
     } else if (ui.drawn >= 0) {
-      const code = rot(ui.drawn, ui.drawnQ);
-      panel.innerHTML = '<h2>Inserta la carta</h2><p>Gírala si quieres y toca una casilla del borde para empujar esa fila o columna. La carta que sale va al fondo del mazo.</p>' +
-        '<div class="row"><div class="drawn">' + cardSVG(code, (code & 3) * 90) + '</div><button class="btn" id="btn-turn"' + (distinctQs(ui.drawn).length > 1 ? "" : " disabled") + '>Girar 90°</button></div>';
+      const qs = distinctQs(ui.drawn);
+      panel.innerHTML = '<h2>Orientación</h2><p>Entra ' + posName(ui.slot) + '. ' + (qs.length > 1 ? 'Elige cómo queda la carta y confirma.' : 'Esta carta queda igual en cualquier orientación.') + '</p>' +
+        (qs.length > 1 ? '<div class="row">' + qs.map(q => '<button class="opt' + (q === ui.drawnQ ? " on" : "") + '" data-o="' + q + '" aria-pressed="' + (q === ui.drawnQ) + '">' + cardSVG(rot(ui.drawn, q), (rot(ui.drawn, q) & 3) * 90) + '</button>').join("") + '</div>' : "") +
+        '<div class="row"><button class="btn primary" id="btn-insert">Insertar</button><button class="btn" id="btn-back">Cambiar el lugar</button></div>';
     } else if (ui.sel >= 0) {
       const c = G.codes[ui.sel], qs = rotQs(c);
       panel.innerHTML = '<h2>Girar la carta</h2>' + (qs.length ? '<p>Cada acción gira la carta 90°. Para darle media vuelta necesitas las dos acciones del turno.</p><div class="row">' +
@@ -840,25 +847,26 @@ document.getElementById("board").addEventListener("click", async e => {
   if (!humanTurn()) return;
   const cell = e.target.closest("[data-k]"), slot = e.target.closest("[data-p]");
   if (cell && ui.drawn < 0) { const k = +cell.dataset.k; ui.sel = ui.sel === k ? -1 : k; render(); }
-  if (slot && ui.drawn >= 0) {
-    const code = rot(ui.drawn, ui.drawnQ); ui.drawn = -1; ui.drawnQ = 0;
-    await doInsert(code, +slot.dataset.p); render(); machineTurn();
-  }
+  if (slot && ui.drawn >= 0) { ui.slot = +slot.dataset.p; render(); }
 });
+async function confirmInsert() {
+  const code = rot(ui.drawn, ui.drawnQ), p = ui.slot; ui.drawn = -1; ui.drawnQ = 0; ui.slot = -1;
+  await doInsert(code, p); render(); machineTurn();
+}
 const board = document.getElementById("board");
-board.addEventListener("mouseover", e => {
-  const slot = e.target.closest(".slot.target");
-  board.querySelectorAll(".lane").forEach(x => x.classList.remove("lane"));
-  if (slot) laneOf(+slot.dataset.p).forEach(k => board.querySelector('[data-k="' + k + '"]').classList.add("lane"));
-});
-board.addEventListener("mouseleave", () => board.querySelectorAll(".lane").forEach(x => x.classList.remove("lane")));
+const showLane = p => { board.querySelectorAll(".lane").forEach(x => x.classList.remove("lane")); if (p >= 0) laneOf(p).forEach(k => board.querySelector('[data-k="' + k + '"]').classList.add("lane")); };
+board.addEventListener("mouseover", e => { const slot = e.target.closest(".slot.target"); showLane(slot ? +slot.dataset.p : ui.slot); });
+board.addEventListener("mouseleave", () => showLane(ui.slot));
 document.getElementById("panel").addEventListener("click", async e => {
   if (!humanTurn()) return;
   const opt = e.target.closest("[data-q]");
   if (opt && ui.sel >= 0) { const k = ui.sel; ui.sel = -1; await doRotate(k, +opt.dataset.q); render(); machineTurn(); return; }
   if (e.target.closest("#btn-cancel")) { ui.sel = -1; render(); }
-  if (e.target.closest("#btn-draw") && canInsertNow()) { ui.sel = -1; ui.drawn = drawCard(); ui.drawnQ = 0; addLog("Tomaste " + withArt(ui.drawn >> 2, true) + " de arriba del mazo", 0); render(); }
-  if (e.target.closest("#btn-turn")) { const qs = distinctQs(ui.drawn); ui.drawnQ = qs[(qs.indexOf(ui.drawnQ) + 1) % qs.length]; render(); }
+  if (e.target.closest("#btn-draw") && canInsertNow()) { ui.sel = -1; ui.drawn = drawCard(); ui.drawnQ = 0; ui.slot = -1; addLog("Tomaste " + withArt(ui.drawn >> 2, true) + " de arriba del mazo", 0); render(); }
+  const ori = e.target.closest("[data-o]");
+  if (ori && ui.drawn >= 0) { ui.drawnQ = +ori.dataset.o; render(); }
+  if (e.target.closest("#btn-back") && ui.drawn >= 0) { ui.slot = -1; render(); }
+  if (e.target.closest("#btn-insert") && ui.drawn >= 0 && ui.slot >= 0) await confirmInsert();
 });
 // Posición de ejemplo (enlace con #cadena), tomada de una partida simulada: girando la carta de la fila 4,
 // columna 3 a la derecha y luego insertando la cruz por la derecha de la fila 1, se ganan 4 gatos en
