@@ -28,13 +28,18 @@ RING_N <- 16L
 #   también dos inserciones; TRUE (variante) si una debe ser una rotación
 # corner_elbows: curvas obligatorias en las esquinas superior derecha e
 #   inferior izquierda al preparar la partida
+# stall_turns: turnos seguidos de cada jugador sin ganar gatos tras los cuales
+#   la partida termina con el puntaje que haya (3 por jugador: 6 turnos en total
+#   con dos jugadores). Pasa al final, cuando el último gato no se puede ganar
+#   en dos acciones y nadie tiene incentivo para arreglarle el juego al otro.
 ##########################################
 
 game_params <- function(deck_counts = c(curva = 12, recta = 9, te = 5,
                                         doble_curva = 4, puente = 4, cruz = 2),
                         cat_points = rep(c(5, 4, 3), each = 5),
                         rotation_mandatory = FALSE,
-                        corner_elbows = TRUE) {
+                        corner_elbows = TRUE,
+                        stall_turns = 3) {
   if (is.null(names(deck_counts)) || !all(names(deck_counts) %in% names(card_types)))
     stop("`deck_counts` debe tener nombres de card_types: ", paste(names(card_types), collapse = ", "))
   if (any(deck_counts < 0) || any(deck_counts != round(deck_counts)))
@@ -46,10 +51,13 @@ game_params <- function(deck_counts = c(curva = 12, recta = 9, te = 5,
     stop("Con `corner_elbows = TRUE` el mazo necesita al menos 2 curvas.")
   if (length(cat_points) < 2 || any(!is.finite(cat_points)))
     stop("`cat_points` necesita al menos 2 valores finitos.")
+  if (!is.numeric(stall_turns) || length(stall_turns) != 1 || stall_turns < 1)
+    stop("`stall_turns` debe ser un entero positivo.")
 
   list(deck_counts = deck_counts, cat_points = cat_points,
        rotation_mandatory = isTRUE(rotation_mandatory),
-       corner_elbows = isTRUE(corner_elbows))
+       corner_elbows = isTRUE(corner_elbows),
+       stall_turns = as.integer(stall_turns))
 }
 
 ##########################################
@@ -373,10 +381,17 @@ play_turn <- function(state, policy) {
 play_game <- function(params, policies, n_players = 1L, seed = NULL, max_turns = 200L) {
   state <- new_game(params, n_players = n_players, seed = seed)
   if (!is.null(policies$choose_action)) policies <- rep(list(policies), n_players)
-  while (!game_over(state) && state$turn < max_turns) {
+  # Turnos seguidos (de cualquier jugador) sin ganar gatos; con stall_turns por
+  # jugador la partida termina con el puntaje que haya
+  no_capture <- 0L
+  limit <- (if (is.null(params$stall_turns)) 3L else params$stall_turns) * n_players
+  while (!game_over(state) && state$turn < max_turns && no_capture < limit) {
+    won <- sum(state$cats_won)
     state <- play_turn(state, policies[[state$player]])
+    no_capture <- if (sum(state$cats_won) > won) 0L else no_capture + 1L
   }
   list(state = state, turns = state$turn, completed = game_over(state),
+       stalled = !game_over(state) && no_capture >= limit,
        scores = state$scores, cats_won = state$cats_won)
 }
 

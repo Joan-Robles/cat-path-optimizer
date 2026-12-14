@@ -13,7 +13,7 @@ Según el reglamento oficial:
   - *Insertar:* se roba la carta de arriba del mazo y se mete por una de las 16 posiciones del borde, empujando la fila o la columna. La carta que sale por el extremo opuesto va al fondo del mazo.
 - **Rotación obligatoria (variante, parámetro):** `rotation_mandatory = TRUE` obliga a que una de las dos acciones sea un giro. El juego real no la exige.
 - **Captura:** después de cada acción se ganan todos los gatos conectados a un hogar por un camino continuo de canaletas. Por cada gato ganado, su hogar avanza un lugar en sentido horario y entra un gato nuevo un lugar más allá del gato ganado; si la posición está ocupada, se salta. Después se vuelve a revisar el tablero, porque puede haber reacciones en cadena.
-- **Fin:** cuando se ganan todos los gatos. En solitario se cuentan los turnos (escala del reglamento: 7 o menos es la mejor marca).
+- **Fin:** cuando se ganan todos los gatos, o cuando pasan 3 turnos seguidos de cada jugador (6 en total con dos jugadores) sin que nadie gane un gato; entonces vale el puntaje que haya (`stall_turns`). En solitario se cuentan los turnos (escala del reglamento: 7 o menos es la mejor marca).
 
 ## Convenciones
 
@@ -37,6 +37,7 @@ params <- game_params(
 | `cat_points` | 15 gatos: 5 de 5, 5 de 4 y 5 de 3 puntos | Juego real. Se barajan al empezar. En solitario no cambia el resultado, porque se cuentan turnos. |
 | `rotation_mandatory` | `FALSE` | Juego real: se puede insertar dos veces. `TRUE` es una variante. |
 | `corner_elbows` | `TRUE` | Reglamento original. |
+| `stall_turns` | `3` | Turnos seguidos de cada jugador sin ganar gatos tras los cuales termina la partida. |
 
 ## Decisiones donde el reglamento no es explícito
 
@@ -69,7 +70,7 @@ Una política es una lista con `choose_action(state, allow_insert)` y `choose_in
 
 ## Juego web
 
-`web/index.html` es una página independiente para jugar contra la máquina, con las reglas portadas a JavaScript y marcador de puntos por jugador. Variante de la web: las dos primeras cartas del mazo están a la vista de los dos jugadores.
+`web/index.html` es una página independiente para jugar contra la máquina, con las reglas portadas a JavaScript y marcador de puntos por jugador. Variante de la web: las dos primeras cartas del mazo están a la vista de los dos jugadores. Tiene dos modos: **tú contra la máquina** y **máquina contra máquina**, con un selector de modelo por máquina (fuerza bruta en tres niveles y los agentes de aprendizaje por refuerzo de `web/models/`, que corren en el navegador con `web/rl.js`) y un control de velocidad.
 
 Las reacciones en cadena se animan paso a paso y cada gato suma sus puntos. El enlace del juego con `#cadena` al final abre una posición de ejemplo en la que un giro y una inserción ganan 4 gatos en cadena. Esa misma posición está en `tests/test_game.R`, y el motor en R, el de C++ y el de la web dan la misma secuencia de capturas.
 
@@ -82,6 +83,39 @@ Niveles de la máquina:
 - **Una acción a la vez:** como la codiciosa.
 
 En 34 partidas de la máquina nueva contra "Busca el turno completo", alternando quién empieza, la nueva ganó 30, empató 2 y perdió 2, con 14 puntos más de media (de 60 en juego). Tarda alrededor de 1,3 s por decisión (máximo 3 s); la anterior, menos de 0,1 s.
+
+## Etapa 2: aprendizaje por refuerzo
+
+Pregunta de la etapa: ¿un agente entrenado con los métodos de Sutton y Barto le gana al optimizador de turnos (la fuerza bruta)? Respuesta: sí, con búsqueda de dos capas y una red que ve las amenazas del rival. Todo está en `rl/`; el detalle del diseño, con la sección del libro de donde sale cada pieza, y las tablas completas están en [`rl/README.md`](rl/README.md).
+
+### Qué se hizo
+
+1. **Motor en C++ para Python** (`rl/engine_c.cpp`, `rl/env.py`): las reglas de la web, el optimizador de turnos y los rasgos del estado, con una API en C cargada por `ctypes`. Una partida de entrenamiento cuesta 30 ms.
+2. **Agente de post-estados con TD(λ)** (`rl/agent.py`, `rl/train.py`): red de una capa oculta (160 unidades `tanh`) que estima la diferencia final de puntos; trazas de elegibilidad, ε-greedy sin respaldo en las jugadas exploratorias, aprendizaje por lotes. Sin búsqueda se queda entre −7 y −9 puntos.
+3. **Búsqueda de dos capas con la red en las hojas** (receta de TD-Gammon): recorre las dos acciones del turno (unos 3 800 estados finales) y evalúa la red al final. Hallazgo: esta búsqueda sin ninguna red ya le gana al optimizador por +2,4 ± 0,5, porque el desempate del optimizador (dejar los gatos en redes grandes) regala capturas en dos jugadores. Esa es la vara.
+4. **Representaciones, una a la vez**: 302 rasgos base; más la matriz de conectividad del anillo (forma bilineal del tablero, 120 pares); más el estilo de juego de los dos jugadores; más la amenaza exacta a una acción del siguiente en mover. Solo la última da señal de fin de turno (correlación 0,31 contra 0,05–0,15).
+5. **Evaluación Monte Carlo y regresión** (`rl/collect.py`, `rl/regress.py`): miles de partidas al azar con una política fija, retornos realizados, ajuste de la red con Adam y validación por partidas. Una iteración de política generalizada.
+6. **Liga de versiones** (`rl/ladder.py`) con partidas al azar pareadas: el modelo con amenazas queda en positivo contra el generalista, la red nula y la fuerza bruta en sus dos niveles.
+7. **Reto final** (`rl/challenge.py`): 30 minutos contra la fuerza bruta de turno completo, alternando quién empieza.
+8. **Front**: dos modos (tú contra la máquina, máquina contra máquina) y selector de modelo: fuerza bruta en tres niveles, RL con amenazas y RL generalista experimental, con la misma red y los mismos rasgos en JavaScript (`web/rl.js`, `web/models/`).
+
+### Reto final: 1 360 partidas en 30 minutos
+
+Repartos al azar distintos en cada partida; diferencia de puntos del RL menos la fuerza bruta (± es el error estándar).
+
+| | Partidas | Gana el RL | Empata | Pierde | Diferencia media | Mediana |
+|---|---|---|---|---|---|---|
+| Todas | 1 360 | 61,8 % | 7,3 % | 31,0 % | **+3,73 ± 0,26** | +4 |
+| Empieza la fuerza bruta | 680 | 48,5 % | 7,9 % | 43,5 % | +0,73 ± 0,34 | 0 |
+| Empieza el RL | 680 | 75,0 % | 6,6 % | 18,4 % | +6,73 ± 0,35 | +6 |
+
+![Histogramas del reto final: diferencia de puntos cuando empieza la fuerza bruta y cuando empieza el RL](web/reto_final.svg)
+
+Empezar vale unos 6 puntos en este juego: el RL gana con claridad cuando empieza y queda ligeramente por encima cuando empieza la fuerza bruta. Datos en `rl/results/challenge_final.csv`; el gráfico se regenera con `python rl/histograms.py rl/results/challenge_final.csv web/reto_final.svg`.
+
+### Lo que no funcionó
+
+El generalista con rasgos de estilo del rival (entrenado contra cuatro rivales distintos) juega peor que la búsqueda sin red: la información que faltaba era táctica (qué captura el rival en una acción), no quién es el rival. Queda en el front como contraste.
 
 ## Espacio de jugadas y posiciones
 
@@ -192,6 +226,8 @@ Rscript -e 'testthat::test_file("tests/test_fast.R")'
 | `src/engine.cpp` | Motor rápido en C++: capturas, inserción y búsqueda. |
 | `bench.R` | Banco de pruebas pareado de políticas en solitario. |
 | `main.R` | Ejemplo de uso y comparación de políticas. |
-| `web/index.html` | Juego web contra la máquina (reglas, búsqueda y animaciones en JavaScript). |
+| `web/index.html` | Juego web: tú contra la máquina o máquina contra máquina (reglas, búsqueda y animaciones en JavaScript). |
+| `web/rl.js`, `web/models/` | Agentes de aprendizaje por refuerzo en el navegador: rasgos, red y búsqueda; modelos exportados en JSON. |
+| `rl/` | Etapa 2: motor en C++ para Python, agente TD(λ), evaluación Monte Carlo, liga y reto final (ver `rl/README.md`). |
 | `tests/test_game.R` | Pruebas del motor. |
 | `tests/test_fast.R` | Equivalencia del motor rápido con el motor en R. |

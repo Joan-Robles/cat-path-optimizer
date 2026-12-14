@@ -1,0 +1,2 @@
+games,secs,train_win,train_diff,eval_win,eval_tie,eval_diff,eval_se,eps
+100,6,0.09,-14.88,0.1,0.0,-14.4,2.2552861879312975,0.010000000000000002
