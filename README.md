@@ -1,27 +1,29 @@
 # cat-path-optimizer
 
-Motor de reglas y simulación en R para *No sin mi gato* (*Chabyrinthe*, Antoine Bauza, Cocktail Games, 2007), un juego de cartas en el que se rotan e insertan cartas de canaletas para llevar gatos callejeros hasta un hogar. El objetivo del repositorio es explorar heurísticas y algoritmos que mejoren las decisiones de juego.
+*English · [Español](README.es.md)*
 
-## Reglas implementadas
+Rules engine and simulator in R for *No sin mi gato* (*Chabyrinthe*, Antoine Bauza, Cocktail Games, 2007), a card game in which you rotate and insert gutter cards to lead stray cats to a home. The goal of the repository is to explore heuristics and algorithms that improve play, from brute-force search to reinforcement learning, and to play against them in the browser.
 
-Según el reglamento oficial:
+## Rules implemented
 
-- **Tablero:** 4×4 cartas de canaleta. Las esquinas superior derecha e inferior izquierda llevan una curva mirando hacia adentro del tablero (S–O y N–E). Las otras 14 cartas salen al azar, con orientación al azar entre las orientaciones distintas de cada una. Las cartas sobrantes forman el mazo, boca abajo.
-- **Anillo exterior:** 16 posiciones alrededor del tablero (4 por lado). Al empezar hay un gato arriba de la columna 1, un hogar a la derecha de la fila 1, un gato abajo de la columna 4 y un hogar a la izquierda de la fila 4. Los puntos de esos dos gatos salen al azar.
-- **Turno: 2 acciones,** en cualquier combinación: dos giros, giro e inserción, inserción y giro, o dos inserciones.
-  - *Rotar* una carta un cuarto de vuelta: 90° (derecha) o 270° (izquierda). Girarla 180° cuesta las dos acciones del turno. En la recta y la doble curva 90° y 270° dan la misma orientación; el puente y la cruz no cambian al girar.
-  - *Insertar:* se roba la carta de arriba del mazo y se mete por una de las 16 posiciones del borde, empujando la fila o la columna. La carta que sale por el extremo opuesto va al fondo del mazo.
-- **Rotación obligatoria (variante, parámetro):** `rotation_mandatory = TRUE` obliga a que una de las dos acciones sea un giro. El juego real no la exige.
-- **Captura:** después de cada acción se ganan todos los gatos conectados a un hogar por un camino continuo de canaletas. Por cada gato ganado, su hogar avanza un lugar en sentido horario y entra un gato nuevo un lugar más allá del gato ganado; si la posición está ocupada, se salta. Después se vuelve a revisar el tablero, porque puede haber reacciones en cadena.
-- **Fin:** cuando se ganan todos los gatos, o cuando pasan 3 turnos seguidos de cada jugador (6 en total con dos jugadores) sin que nadie gane un gato; entonces vale el puntaje que haya (`stall_turns`). En solitario se cuentan los turnos (escala del reglamento: 7 o menos es la mejor marca).
+Following the official rulebook:
 
-## Convenciones
+- **Board:** 4×4 gutter cards. The top-right and bottom-left corners carry a curve facing the inside of the board (S–W and N–E). The other 14 cards are dealt at random, with a random orientation among the distinct orientations of each card. The remaining cards form the deck, face down.
+- **Outer ring:** 16 positions around the board (4 per side). At the start there is a cat above column 1, a home to the right of row 1, a cat below column 4 and a home to the left of row 4. The points of those two cats are random.
+- **Turn: 2 actions,** in any combination: two rotations, rotation and insertion, insertion and rotation, or two insertions.
+  - *Rotate* a card a quarter turn: 90° (clockwise) or 270° (counterclockwise). A 180° turn costs both actions of the turn. For the straight and the double curve, 90° and 270° give the same orientation; the bridge and the cross do not change when rotated.
+  - *Insert:* draw the top card of the deck and push it in through one of the 16 edge positions, in any orientation, shifting that row or column. The card that comes out at the opposite end goes to the bottom of the deck.
+- **Mandatory rotation (variant, parameter):** `rotation_mandatory = TRUE` forces one of the two actions to be a rotation. The real game does not require it.
+- **Capture:** after each action, every cat connected to a home by a continuous gutter path is won. For each cat won, its home advances one place clockwise and a new cat enters one place beyond the cat that was won; occupied positions are skipped. The board is then checked again, because there can be chain reactions.
+- **End:** when all cats are won, or when 3 consecutive turns per player (6 in total with two players) pass without anyone winning a cat; the score at that point stands (`stall_turns`). In solitaire, turns are counted (the rulebook's scale: 7 or fewer is the best mark).
 
-- **Cartas:** matrices 4×4 de conexiones entre lados, numerados en sentido horario: 1 = N, 2 = E, 3 = S, 4 = O. Un lado está abierto si conecta con otro lado de la carta.
-- **Rotación:** `rotate_card(card, 90)` rota en sentido horario.
-- **Anillo:** numerado en sentido horario, con la misma numeración que `insert_new_card()`. Las posiciones 1–4 son la izquierda (filas 4 a 1), 5–8 arriba (columnas 1 a 4), 9–12 la derecha (filas 1 a 4) y 13–16 abajo (columnas 4 a 1). Insertar en la posición *p* mete la carta por esa casilla del anillo.
+## Conventions
 
-## Parámetros
+- **Cards:** 4×4 matrices of connections between sides, numbered clockwise: 1 = N, 2 = E, 3 = S, 4 = W. A side is open if it connects to another side of the card.
+- **Rotation:** `rotate_card(card, 90)` rotates clockwise.
+- **Ring:** numbered clockwise, with the same numbering as `insert_new_card()`. Positions 1–4 are the left side (rows 4 to 1), 5–8 the top (columns 1 to 4), 9–12 the right (rows 1 to 4) and 13–16 the bottom (columns 4 to 1). Inserting at position *p* pushes the card in through that ring slot.
+
+## Parameters
 
 ```r
 params <- game_params(
@@ -31,165 +33,165 @@ params <- game_params(
 )
 ```
 
-| Parámetro | Valor por defecto | Estado |
+| Parameter | Default | Status |
 |---|---|---|
-| `deck_counts` | 36 cartas: 12 curvas, 9 rectas, 5 tes, 4 dobles curvas, 4 puentes y 2 cruces | Juego real. Quedan 20 en el mazo después de armar el tablero. |
-| `cat_points` | 15 gatos: 5 de 5, 5 de 4 y 5 de 3 puntos | Juego real. Se barajan al empezar. En solitario no cambia el resultado, porque se cuentan turnos. |
-| `rotation_mandatory` | `FALSE` | Juego real: se puede insertar dos veces. `TRUE` es una variante. |
-| `corner_elbows` | `TRUE` | Reglamento original. |
-| `stall_turns` | `3` | Turnos seguidos de cada jugador sin ganar gatos tras los cuales termina la partida. |
+| `deck_counts` | 36 cards: 12 curves, 9 straights, 5 tees, 4 double curves, 4 bridges and 2 crosses | Real game. 20 remain in the deck after the board is set up. |
+| `cat_points` | 15 cats: 5 worth 5, 5 worth 4 and 5 worth 3 points | Real game. Shuffled at the start. In solitaire it does not change the result, because turns are counted. |
+| `rotation_mandatory` | `FALSE` | Real game: inserting twice is allowed. `TRUE` is a variant. |
+| `corner_elbows` | `TRUE` | Original rulebook. |
+| `stall_turns` | `3` | Consecutive turns per player without winning a cat after which the game ends. |
 
-## Decisiones donde el reglamento no es explícito
+## Decisions where the rulebook is not explicit
 
-- La carta insertada puede orientarse libremente.
-- Si un gato queda conectado a los dos hogares, se usa el primero en el orden del anillo.
-- Si el reparto inicial ya tiene un camino gato–hogar, se reparte de nuevo. En la práctica no pasa: las curvas de las esquinas les dan la espalda a los dos hogares (0 de 200 000 repartos simulados).
+- The inserted card can be oriented freely.
+- If a cat is connected to both homes, the first one in ring order is used.
+- If the initial deal already has a cat–home path, it is dealt again. In practice it does not happen: the corner curves turn their backs on both homes (0 out of 200,000 simulated deals).
 
-## Políticas
+## Policies
 
-- `policy_random()`: acciones al azar. Sirve de referencia.
-- `policy_greedy()`: evalúa todas las jugadas de una acción y elige la que más gatos gana de inmediato (puntos, si hay varios jugadores). Desempata por el tamaño de la red conectada a los gatos. Para decidir si inserta, estima el valor esperado sobre las cartas que quedan en el mazo, sin mirar su orden. No usa información oculta.
+- `policy_random()`: random actions. A reference point.
+- `policy_greedy()`: evaluates every one-action move and picks the one that wins the most cats immediately (points, with several players). Ties are broken by the size of the network connected to the cats. To decide whether to insert, it estimates the expected value over the cards left in the deck, without looking at their order. It uses no hidden information.
 
-- `policy_search(horizon, belief, w_reach, w_next, adaptive)`: usa el motor rápido en C++.
-  - `horizon = "turno"`: expectimax sobre las acciones que quedan en el turno, con un nodo de azar por cada carta robada (unas 13 000 jugadas evaluadas por turno). `horizon = "accion"` decide una acción a la vez, como la codiciosa.
-  - `belief = "exacta"`: la carta robada sale de las cartas que nadie ha visto. El mazo siempre tiene 20 cartas y las expulsadas van al fondo, así que después de 20 inserciones se conoce el orden de tipos del mazo. `belief = "mazo"` promedia sobre todo el mazo, como la codiciosa.
-  - Con `horizon = "accion"` y `belief = "mazo"` da los mismos valores que `policy_greedy()`; solo cambia el desempate al azar.
-  - Valor esperado de un turno: los gatos que entran durante el turno valen el promedio de los que faltan por salir. Como las capturas no dependen de los valores, eso da el valor esperado exacto de una secuencia fija de dos acciones. Lo que sí depende del valor es la elección de la segunda acción: si la primera gana gatos y el gato nuevo se puede ganar en la segunda, su valor se conoce antes de decidir. Con `adaptive = TRUE` (por defecto) la búsqueda promedia el mejor valor de la segunda acción sobre los valores posibles del gato nuevo, asignados sin reemplazo (E[max] en vez de max E). Se ramifica solo cuando hace falta: con puntos (en solitario se cuentan gatos), cuando entró un gato, cuando quedan al menos dos valores distintos por salir y cuando alguna segunda acción captura al gato nuevo; eso se detecta con la misma enumeración que ya se hace con promedios.
-  - `w_next` (0 por defecto, menor que 1) suma al final del turno `w_next` por lo que se podría ganar con una sola acción al empezar el turno siguiente. Con 1 o más, dejar una captura lista vale tanto como hacerla y la política la posterga indefinidamente.
+- `policy_search(horizon, belief, w_reach, w_next, adaptive)`: uses the fast engine in C++.
+  - `horizon = "turno"`: expectimax over the actions left in the turn, with a chance node for each card drawn (about 13,000 moves evaluated per turn). `horizon = "accion"` decides one action at a time, like the greedy policy.
+  - `belief = "exacta"`: the drawn card comes from the cards nobody has seen. The deck always has 20 cards and the expelled ones go to the bottom, so after 20 insertions the order of types in the deck is known. `belief = "mazo"` averages over the whole deck, like the greedy policy.
+  - With `horizon = "accion"` and `belief = "mazo"` it gives the same values as `policy_greedy()`; only the random tie-break changes.
+  - Expected value of a turn: cats that enter during the turn are worth the average of those still to come. Since captures do not depend on the values, that gives the exact expected value of a fixed sequence of two actions. What does depend on the value is the choice of the second action: if the first wins cats and the new cat can be won in the second, its value is known before deciding. With `adaptive = TRUE` (default) the search averages the best value of the second action over the possible values of the new cat, assigned without replacement (E[max] instead of max E). It branches only when needed: with points (in solitaire cats are counted), when a cat entered, when at least two distinct values remain and when some second action captures the new cat; that is detected with the same enumeration already done with averages.
+  - `w_next` (0 by default, less than 1) adds at the end of the turn `w_next` times what could be won with a single action at the start of the next turn. With 1 or more, leaving a capture ready is worth as much as making it and the policy postpones it indefinitely.
 
-Una política es una lista con `choose_action(state, allow_insert)` y `choose_insertion(state, card)`. Para probar una estrategia nueva basta con escribir esas dos funciones. `state$action` dice si es la primera o la segunda acción del turno, y `state$n_unknown` cuántas cartas de arriba del mazo no se han visto.
+A policy is a list with `choose_action(state, allow_insert)` and `choose_insertion(state, card)`. To try a new strategy it is enough to write those two functions. `state$action` says whether it is the first or the second action of the turn, and `state$n_unknown` how many cards at the top of the deck have not been seen.
 
-## Motor rápido
+## Fast engine
 
-`src/engine.cpp` replica en C++ la conectividad, las capturas con reacciones en cadena, la inserción y la búsqueda. `fast.R` lo compila con Rcpp (`load_fast_engine()`) y traduce el estado de R. El motor en R sigue siendo la referencia: `tests/test_fast.R` compara los dos en 2000 estados al azar con capturas y cadenas, en 300 rotaciones e inserciones y en los valores de todas las jugadas de la codiciosa.
+`src/engine.cpp` replicates in C++ the connectivity, the captures with chain reactions, the insertion and the search. `fast.R` compiles it with Rcpp (`load_fast_engine()`) and translates the R state. The R engine remains the reference: `tests/test_fast.R` compares the two on 2,000 random states with captures and chains, on 300 rotations and insertions, and on the values of every greedy move.
 
-- El tablero se pasa como 16 códigos de carta: código 0–23 = (tipo − 1) × 4 + r, con la matriz de `rotate_card(card_types[[tipo]], 90 * r)`.
-- La conectividad usa union-find sobre los 64 nodos (celda, lado).
-- La primera compilación tarda unos 30 s; queda en `.rcpp_cache/` y los procesos siguientes la reutilizan.
-- En Windows hace falta Rtools. Si `make` no está en el PATH, `load_fast_engine()` usa el de `RTOOLS45_HOME` o `RTOOLS44_HOME` (R 4.6 compila con el Rtools 4.4 de `C:/RBuildTools/4.4`).
+- The board is passed as 16 card codes: code 0–23 = (type − 1) × 4 + r, with the matrix of `rotate_card(card_types[[type]], 90 * r)`.
+- Connectivity uses union-find over the 64 (cell, side) nodes.
+- The first compilation takes about 30 s; it is kept in `.rcpp_cache/` and later processes reuse it.
+- On Windows, Rtools is needed. If `make` is not on the PATH, `load_fast_engine()` uses the one from `RTOOLS45_HOME` or `RTOOLS44_HOME` (R 4.6 compiles with the Rtools 4.4 in `C:/RBuildTools/4.4`).
 
-## Juego web
+## Web game
 
-`web/index.html` es una página independiente para jugar contra la máquina, con las reglas portadas a JavaScript y marcador de puntos por jugador. Variante de la web: las dos primeras cartas del mazo están a la vista de los dos jugadores. Tiene dos modos: **tú contra la máquina** y **máquina contra máquina**, con un selector de modelo por máquina (fuerza bruta en tres niveles y los agentes de aprendizaje por refuerzo de `web/models/`, que corren en el navegador con `web/rl.js`) y un control de velocidad.
+`web/index.html` is a self-contained page to play the game, with the rules ported to JavaScript and a score for each player. Web variant: the first two cards of the deck are visible to both players. A start menu sets the language (English by default, or Spanish), the mode (**you vs. machine** or **machine vs. machine**), the model of each machine (brute force at three levels and the reinforcement-learning agents in `web/models/`, which run in the browser with `web/rl.js`), who starts and the speed. During a game you can pause and go back to the menu. To insert, you draw the card, choose the edge slot, then the orientation.
 
-Las reacciones en cadena se animan paso a paso y cada gato suma sus puntos. El enlace del juego con `#cadena` al final abre una posición de ejemplo en la que un giro y una inserción ganan 4 gatos en cadena. Esa misma posición está en `tests/test_game.R`, y el motor en R, el de C++ y el de la web dan la misma secuencia de capturas.
+Chain reactions are animated step by step and each cat adds its points. Opening the game with `#cadena` at the end of the URL loads an example position in which one rotation and one insertion win 4 cats in a chain. That same position is in `tests/test_game.R`, and the R engine, the C++ engine and the web give the same capture sequence.
 
-Los dos niveles de búsqueda de la máquina usan la misma regla que `adaptive` en R: si la primera acción hace entrar un gato que se puede ganar en la segunda, el valor de la primera acción promedia la mejor continuación sobre los valores posibles de ese gato.
+The machine's two search levels use the same rule as `adaptive` in R: if the first action brings in a cat that can be won in the second, the value of the first action averages the best continuation over the possible values of that cat.
 
-Niveles de la máquina:
+Machine levels:
 
-- **Piensa en tu respuesta** (por defecto): enumera los estados finales distintos de su turno, estima para cada uno lo mejor que podría sumar el rival con una acción, y a los más prometedores les calcula la mejor respuesta del rival con sus dos acciones. Elige el que maximiza sus puntos menos los puntos esperados del rival. Las cartas que el rival verá después y la máquina todavía no, las promedia según lo que queda en el mazo. Piensa unos 0,7 s más el filtro inicial.
-- **Busca el turno completo:** expectimax sobre las dos acciones del turno, sin mirar al rival.
-- **Una acción a la vez:** como la codiciosa.
+- **Thinks of your reply** (default): enumerates the distinct end states of its turn, estimates for each the most the rival could add with one action, and for the most promising ones computes the rival's best reply with both actions. It picks the one that maximizes its points minus the rival's expected points. The cards the rival will see later and the machine does not yet see are averaged according to what is left in the deck. It thinks for about 0.7 s plus the initial filter.
+- **Full turn:** expectimax over the two actions of the turn, without looking at the rival.
+- **One action:** like the greedy policy.
 
-En 34 partidas de la máquina nueva contra "Busca el turno completo", alternando quién empieza, la nueva ganó 30, empató 2 y perdió 2, con 14 puntos más de media (de 60 en juego). Tarda alrededor de 1,3 s por decisión (máximo 3 s); la anterior, menos de 0,1 s.
+In 34 games of the new machine against "Full turn", alternating who starts, the new one won 30, drew 2 and lost 2, with 14 more points on average (out of 60 in play). It takes about 1.3 s per decision (3 s at most); the previous one, under 0.1 s.
 
-## Etapa 2: aprendizaje por refuerzo
+## Stage 2: reinforcement learning
 
-Pregunta de la etapa: ¿un agente entrenado con los métodos de Sutton y Barto le gana al optimizador de turnos (la fuerza bruta)? Respuesta: sí, con búsqueda de dos capas y una red que ve las amenazas del rival. Todo está en `rl/`; el detalle del diseño, con la sección del libro de donde sale cada pieza, y las tablas completas están en [`rl/README.md`](rl/README.md).
+The question of the stage: does an agent trained with the methods of Sutton and Barto beat the turn optimizer (the brute force)? Answer: yes, with a two-ply search and a network that sees the rival's threats. Everything is in `rl/`; the design details, with the section of the book each piece comes from, and the full tables are in [`rl/README.md`](rl/README.md) (in Spanish).
 
-### Qué se hizo
+### What was done
 
-1. **Motor en C++ para Python** (`rl/engine_c.cpp`, `rl/env.py`): las reglas de la web, el optimizador de turnos y los rasgos del estado, con una API en C cargada por `ctypes`. Una partida de entrenamiento cuesta 30 ms.
-2. **Agente de post-estados con TD(λ)** (`rl/agent.py`, `rl/train.py`): red de una capa oculta (160 unidades `tanh`) que estima la diferencia final de puntos; trazas de elegibilidad, ε-greedy sin respaldo en las jugadas exploratorias, aprendizaje por lotes. Sin búsqueda se queda entre −7 y −9 puntos.
-3. **Búsqueda de dos capas con la red en las hojas** (receta de TD-Gammon): recorre las dos acciones del turno (unos 3 800 estados finales) y evalúa la red al final. Hallazgo: esta búsqueda sin ninguna red ya le gana al optimizador por +2,4 ± 0,5, porque el desempate del optimizador (dejar los gatos en redes grandes) regala capturas en dos jugadores. Esa es la vara.
-4. **Representaciones, una a la vez**: 302 rasgos base; más la matriz de conectividad del anillo (forma bilineal del tablero, 120 pares); más el estilo de juego de los dos jugadores; más la amenaza exacta a una acción del siguiente en mover. Solo la última da señal de fin de turno (correlación 0,31 contra 0,05–0,15).
-5. **Evaluación Monte Carlo y regresión** (`rl/collect.py`, `rl/regress.py`): miles de partidas al azar con una política fija, retornos realizados, ajuste de la red con Adam y validación por partidas. Una iteración de política generalizada.
-6. **Liga de versiones** (`rl/ladder.py`) con partidas al azar pareadas: el modelo con amenazas queda en positivo contra el generalista, la red nula y la fuerza bruta en sus dos niveles.
-7. **Reto final** (`rl/challenge.py`): 30 minutos contra la fuerza bruta de turno completo, alternando quién empieza.
-8. **Front**: dos modos (tú contra la máquina, máquina contra máquina) y selector de modelo: fuerza bruta en tres niveles, RL con amenazas y RL generalista experimental, con la misma red y los mismos rasgos en JavaScript (`web/rl.js`, `web/models/`).
+1. **C++ engine for Python** (`rl/engine_c.cpp`, `rl/env.py`): the web rules, the turn optimizer and the state features, behind a C API loaded with `ctypes`. A training game costs 30 ms.
+2. **Afterstate agent with TD(λ)** (`rl/agent.py`, `rl/train.py`): a network with one hidden layer (160 `tanh` units) that estimates the final point difference; eligibility traces, ε-greedy with no backup on exploratory moves, batch learning. Without search it stalls between −7 and −9 points.
+3. **Two-ply search with the network at the leaves** (the TD-Gammon recipe): it walks the two actions of the turn (about 3,800 end states) and evaluates the network at the end. Finding: this search with no network at all already beats the optimizer by +2.4 ± 0.5, because the optimizer's tie-break (leaving cats on large networks) hands captures to the rival in two-player games. That is the bar.
+4. **Representations, one at a time**: 302 base features; plus the ring connectivity matrix (a bilinear form of the board, 120 pairs); plus the playing style of both players; plus the exact one-action threat of the next player to move. Only the last one carries an end-of-turn signal (correlation 0.31 against 0.05–0.15).
+5. **Monte Carlo evaluation and regression** (`rl/collect.py`, `rl/regress.py`): thousands of random games with a fixed policy, realized returns, fitting the network with Adam and validation by game. One iteration of generalized policy iteration.
+6. **League of versions** (`rl/ladder.py`) with paired random games: the threat model stays positive against the generalist, the null network and brute force at both of its levels.
+7. **Final challenge** (`rl/challenge.py`): 30 minutes against the full-turn brute force, alternating who starts.
+8. **Front end**: two modes (you vs. machine, machine vs. machine) and a model selector: brute force at three levels, RL with threats and an experimental RL generalist, with the same network and features in JavaScript (`web/rl.js`, `web/models/`).
 
-### Reto final: 1 360 partidas en 30 minutos
+### Final challenge: 1,360 games in 30 minutes
 
-Repartos al azar distintos en cada partida; diferencia de puntos del RL menos la fuerza bruta (± es el error estándar).
+A different random deal in each game; point difference of the RL agent minus brute force (± is the standard error).
 
-| | Partidas | Gana el RL | Empata | Pierde | Diferencia media | Mediana |
+| | Games | RL wins | Draws | Loses | Mean difference | Median |
 |---|---|---|---|---|---|---|
-| Todas | 1 360 | 61,8 % | 7,3 % | 31,0 % | **+3,73 ± 0,26** | +4 |
-| Empieza la fuerza bruta | 680 | 48,5 % | 7,9 % | 43,5 % | +0,73 ± 0,34 | 0 |
-| Empieza el RL | 680 | 75,0 % | 6,6 % | 18,4 % | +6,73 ± 0,35 | +6 |
+| All | 1,360 | 61.8 % | 7.3 % | 31.0 % | **+3.73 ± 0.26** | +4 |
+| Brute force starts | 680 | 48.5 % | 7.9 % | 43.5 % | +0.73 ± 0.34 | 0 |
+| RL starts | 680 | 75.0 % | 6.6 % | 18.4 % | +6.73 ± 0.35 | +6 |
 
-![Histogramas del reto final: diferencia de puntos cuando empieza la fuerza bruta y cuando empieza el RL](web/reto_final.svg)
+![Final challenge histograms: point difference when brute force starts and when the RL agent starts](web/reto_final.svg)
 
-Empezar vale unos 6 puntos en este juego: el RL gana con claridad cuando empieza y queda ligeramente por encima cuando empieza la fuerza bruta. Datos en `rl/results/challenge_final.csv`; el gráfico se regenera con `python rl/histograms.py rl/results/challenge_final.csv web/reto_final.svg`.
+Starting is worth about 6 points in this game: the RL agent wins clearly when it starts and stays slightly ahead when brute force starts. Data in `rl/results/challenge_final.csv`; the chart is regenerated with `python rl/histograms.py rl/results/challenge_final.csv web/reto_final.svg`.
 
-### Lo que no funcionó
+### What did not work
 
-El generalista con rasgos de estilo del rival (entrenado contra cuatro rivales distintos) juega peor que la búsqueda sin red: la información que faltaba era táctica (qué captura el rival en una acción), no quién es el rival. Queda en el front como contraste.
+The generalist with rival-style features (trained against four different rivals) plays worse than the search without a network: the missing information was tactical (what the rival captures in one action), not who the rival is. It stays in the front end as a contrast.
 
-## Espacio de jugadas y posiciones
+## Move and position space
 
-Medido con el motor de la web sobre 47 posiciones de partidas reales, con las dos cartas a insertar conocidas:
+Measured with the web engine over 47 positions from real games, with the two cards to insert known:
 
-| Por turno (2 acciones) | Promedio |
+| Per turn (2 actions) | Average |
 |---|---|
-| Secuencias contando todo (32 giros y 64 inserciones por acción) | 9 216 |
-| Secuencias sin acciones que no cambian nada (giros de cartas simétricas y orientaciones repetidas al insertar) | 4 003 |
-| Estados finales distintos | 2 600 a 2 800 |
-| Estados finales que ganan algún gato | ≈ 300 |
+| Sequences counting everything (32 rotations and 64 insertions per action) | 9,216 |
+| Sequences without no-op actions (rotations of symmetric cards and repeated orientations when inserting) | 4,003 |
+| Distinct end states | 2,600 to 2,800 |
+| End states that win some cat | ≈ 300 |
 
-- Por acción hay unos 21 giros distintos (de 32) y 40 inserciones distintas (de 64).
-- Lo que sobra al pasar de secuencias a estados finales son los giros que se deshacen (≈ 15 por turno), los pares de giros en celdas distintas que dan lo mismo en cualquier orden (≈ 190) y las inserciones seguidas de un giro que equivalen a insertar con otra orientación. Girar y deshacer queda como un único "turno nulo": es legal y puede servir para no dejarle un camino al rival.
-- Insertar dos veces por la misma fila o columna casi nunca es redundante: si se inserta por arriba y luego por abajo, la columna queda igual salvo la carta de un extremo, que se cambia por la nueva, y eso no se logra con una sola acción.
+- Per action there are about 21 distinct rotations (out of 32) and 40 distinct insertions (out of 64).
+- What is left when going from sequences to end states are rotations that undo each other (≈ 15 per turn), pairs of rotations in different cells that give the same result in either order (≈ 190), and insertions followed by a rotation that amount to inserting with another orientation. Rotating and undoing remains as a single "null turn": it is legal and can serve to leave the rival no path.
+- Inserting twice through the same row or column is almost never redundant: inserting from the top and then from the bottom leaves the column unchanged except for the card at one end, which is swapped for the new one, and that cannot be achieved with a single action.
 
-Posiciones posibles (tablero, orientaciones, las 2 cartas visibles del mazo y puntos de los gatos), contando las simetrías del tablero. Las reflexiones no cuentan: invierten el sentido horario en que avanzan hogares y gatos.
+Possible positions (board, orientations, the 2 visible deck cards and cat points), counting the board symmetries. Reflections do not count: they reverse the clockwise direction in which homes and cats advance.
 
-| | Sin simetría | Con simetría |
+| | Without symmetry | With symmetry |
 |---|---|---|
-| Inicio (14 casillas libres; esquinas, hogares y gatos fijos). La única simetría es el giro de 180°. | ≈ 2,0 × 10¹⁸ | ≈ 1,0 × 10¹⁸ |
-| Cualquier momento (16 casillas, 2 hogares y 2 gatos en cualquier lugar del anillo). Simetrías: giros de 90°, 180° y 270°. | ≈ 3,2 × 10²⁴ | ≈ 8,0 × 10²³ |
+| Start (14 free cells; corners, homes and cats fixed). The only symmetry is the 180° turn. | ≈ 2.0 × 10¹⁸ | ≈ 1.0 × 10¹⁸ |
+| Any moment (16 cells, 2 homes and 2 cats anywhere on the ring). Symmetries: 90°, 180° and 270° turns. | ≈ 3.2 × 10²⁴ | ≈ 8.0 × 10²³ |
 
-Son demasiadas para guardar la mejor jugada de cada una: las políticas calculan cada turno sobre la marcha.
+Too many to store the best move for each: the policies compute each turn on the fly.
 
-## Resultados con los parámetros por defecto
+## Results with the default parameters
 
-30 partidas en solitario (`main.R`, semilla 2016), medidas cuando un giro de 180° costaba una sola acción; las cifras con la regla actual están en el banco de pruebas de abajo:
+30 solitaire games (`main.R`, seed 2016), measured when a 180° turn cost a single action; the figures with the current rule are in the benchmark below:
 
-| Política | Partidas completas | Turnos: media | Mediana | Mejor | Peor |
+| Policy | Complete games | Turns: mean | Median | Best | Worst |
 |---|---|---|---|---|---|
-| Aleatoria (tope de 400 turnos) | 90 % | 266 | 270 | 116 | 400 |
-| Codiciosa | 100 % | 10,6 | 11 | 5 | 15 |
-| Codiciosa sin rotación obligatoria | 100 % | 8,6 | 9 | 6 | 12 |
+| Random (cap of 400 turns) | 90 % | 266 | 270 | 116 | 400 |
+| Greedy | 100 % | 10.6 | 11 | 5 | 15 |
+| Greedy without mandatory rotation | 100 % | 8.6 | 9 | 6 | 12 |
 
-Permitir dos inserciones por turno ahorra unos dos turnos por partida. Estos números y los del banco de pruebas se midieron con el mazo supuesto anterior (26 cartas: 8, 6, 4, 3, 3, 2); falta volver a medir con el mazo real.
+Allowing two insertions per turn saves about two turns per game. These numbers and those of the benchmark were measured with the earlier assumed deck (26 cards: 8, 6, 4, 3, 3, 2); they remain to be measured again with the real deck.
 
-### Banco de pruebas
+### Benchmark
 
-`bench.R` juega cada política en los mismos repartos y compara por semilla. Hay dos conjuntos fijos: desarrollo (100 repartos, semillas 1001–1100) para ajustar pesos y evaluación (200 repartos, semillas 5001–5200) para reportar. Corre en paralelo y guarda un CSV en `results/` con el hash del commit.
+`bench.R` plays each policy on the same deals and compares by seed. There are two fixed sets: development (100 deals, seeds 1001–1100) to tune weights and evaluation (200 deals, seeds 5001–5200) to report. It runs in parallel and saves a CSV in `results/` with the commit hash.
 
 ```bash
-Rscript bench.R eval oficial    # dos inserciones permitidas
-Rscript bench.R eval rotacion   # variante con giro obligatorio
+Rscript bench.R eval oficial    # two insertions allowed
+Rscript bench.R eval rotacion   # variant with mandatory rotation
 ```
 
-Conjunto de evaluación, 200 repartos, con giro obligatorio (la variante; en estas corridas se llamaba "oficial"), rotaciones de 90° o 270° por acción y el mazo supuesto anterior de 26 cartas:
+Evaluation set, 200 deals, with mandatory rotation (the variant; in these runs it was called "oficial"), 90° or 270° rotations per action and the earlier assumed deck of 26 cards:
 
-| Política | Turnos: media | Mediana | Mejor | Peor | ≤ 7 turnos | Diferencia pareada con la codiciosa (IC 95 %) |
+| Policy | Turns: mean | Median | Best | Worst | ≤ 7 turns | Paired difference vs. greedy (95 % CI) |
 |---|---|---|---|---|---|---|
-| Codiciosa (`policy_greedy`) | 11,3 | 11 | 6 | 18 | 3,5 % | — |
-| Búsqueda por acción, mazo completo | 11,1 | 11 | 6 | 18 | 4 % | −0,15 (−0,46 a 0,17) |
-| Búsqueda por acción, creencia exacta | 11,2 | 11 | 6 | 19 | 4 % | −0,12 (−0,42 a 0,23) |
-| **Búsqueda por turno, creencia exacta** | **8,9** | **9** | 5 | 13 | **20 %** | **−2,38 (−2,69 a −2,08)** |
+| Greedy (`policy_greedy`) | 11.3 | 11 | 6 | 18 | 3.5 % | — |
+| Search per action, whole deck | 11.1 | 11 | 6 | 18 | 4 % | −0.15 (−0.46 to 0.17) |
+| Search per action, exact belief | 11.2 | 11 | 6 | 19 | 4 % | −0.12 (−0.42 to 0.23) |
+| **Search per turn, exact belief** | **8.9** | **9** | 5 | 13 | **20 %** | **−2.38 (−2.69 to −2.08)** |
 
-Sin rotación obligatoria, que es la regla real (en esas corridas se llamaba "libre"), la búsqueda por turno baja de 8,7 a 6,8 turnos de media (−1,86; IC −2,12 a −1,62) y termina en 7 turnos o menos en el 78 % de los repartos.
+Without mandatory rotation, which is the real rule (in those runs it was called "libre"), the per-turn search drops from 8.7 to 6.8 turns on average (−1.86; CI −2.12 to −1.62) and finishes in 7 turns or fewer in 78 % of the deals.
 
-- La búsqueda sobre el turno completo es la mejora grande: gana en el 84 % de los repartos y pierde en el 8,5 %.
-- La creencia exacta del mazo no cambia el resultado a una acción: la diferencia con el promedio sobre todo el mazo está dentro del ruido.
-- Con 15 partidas en paralelo, la codiciosa tarda de 13 a 25 s por partida y la búsqueda por turno alrededor de 1 s.
-- Antes del cambio de regla, cuando un giro de 180° costaba una acción, las cifras eran 11,1 y 8,5 turnos (CSV con sufijo `_giro180` en `results/`).
+- The full-turn search is the big improvement: it wins in 84 % of the deals and loses in 8.5 %.
+- The exact belief about the deck does not change the one-action result: the difference against averaging over the whole deck is within the noise.
+- With 15 games in parallel, the greedy policy takes 13 to 25 s per game and the per-turn search about 1 s.
+- Before the rule change, when a 180° turn cost one action, the figures were 11.1 and 8.5 turns (CSV with the `_giro180` suffix in `results/`).
 
-### Mirar el turno siguiente (`w_next`)
+### Looking at the next turn (`w_next`)
 
-Con el mazo real y las reglas reales (dos inserciones permitidas):
+With the real deck and the real rules (two insertions allowed):
 
-| Conjunto | `turno` (w_next = 0) | `w_next = 0,5` | Diferencia pareada (IC 95 %) | Tiempo por partida |
+| Set | `turno` (w_next = 0) | `w_next = 0.5` | Paired difference (95 % CI) | Time per game |
 |---|---|---|---|---|
-| Desarrollo, 100 repartos (para elegir el peso; también se probaron 0,25 y 0,75) | 8,05 | 7,71 | −0,34 (−0,56 a −0,11) | 2 s → 15 s |
-| Evaluación, 200 repartos | 7,78 | 7,62 | −0,15 (−0,33 a 0,03), p = 0,10 | 0,5 s → 13 s |
+| Development, 100 deals (to choose the weight; 0.25 and 0.75 were also tried) | 8.05 | 7.71 | −0.34 (−0.56 to −0.11) | 2 s → 15 s |
+| Evaluation, 200 deals | 7.78 | 7.62 | −0.15 (−0.33 to 0.03), p = 0.10 | 0.5 s → 13 s |
 
-La mejora en desarrollo no se confirma con claridad en evaluación y cuesta 25 veces más tiempo, así que queda como opción y no como valor por defecto.
+The improvement in development is not clearly confirmed in evaluation and costs 25 times more time, so it stays as an option and not as the default.
 
-## Uso
+## Usage
 
 ```r
 source("functions.R"); source("cards.R"); source("game.R"); source("policies.R")
@@ -200,9 +202,9 @@ source("fast.R"); load_fast_engine()
 res <- play_game(game_params(), policy_search(horizon = "turno"), n_players = 1, seed = 1)
 ```
 
-`main.R` ejecuta una partida de ejemplo y las comparaciones de arriba; tarda unos 4 minutos.
+`main.R` runs an example game and the comparisons above; it takes about 4 minutes.
 
-## Pruebas
+## Tests
 
 ```bash
 Rscript -e 'testthat::test_file("tests/test_game.R")'
@@ -212,22 +214,22 @@ Rscript -e 'testthat::test_file("tests/test_game.R")'
 Rscript -e 'testthat::test_file("tests/test_fast.R")'
 ```
 
-`test_game.R` prueba las reglas (21 tests). `test_fast.R` prueba la equivalencia del motor rápido con el de R y la búsqueda (8 tests, unas 14 000 expectativas, menos de 1 minuto), incluida una posición en la que la segunda acción adaptada vale 7,5 y la no adaptada 7.
+`test_game.R` tests the rules (21 tests). `test_fast.R` tests the equivalence of the fast engine with the R one and the search (8 tests, about 14,000 expectations, under 1 minute), including a position in which the adaptive second action is worth 7.5 and the non-adaptive one 7.
 
-## Archivos
+## Files
 
-| Archivo | Contenido |
+| File | Contents |
 |---|---|
-| `cards.R` | Los seis tipos de carta de canaleta. |
-| `functions.R` | Utilidades: matrices, álgebra circular, inserción y rotación sobre el tablero. |
-| `game.R` | Motor de reglas: preparación, caminos, acciones, capturas, turnos y partida. |
-| `policies.R` | Políticas de juego y simulación en solitario. |
-| `fast.R` | Carga del motor rápido y traducción del estado de R. |
-| `src/engine.cpp` | Motor rápido en C++: capturas, inserción y búsqueda. |
-| `bench.R` | Banco de pruebas pareado de políticas en solitario. |
-| `main.R` | Ejemplo de uso y comparación de políticas. |
-| `web/index.html` | Juego web: tú contra la máquina o máquina contra máquina (reglas, búsqueda y animaciones en JavaScript). |
-| `web/rl.js`, `web/models/` | Agentes de aprendizaje por refuerzo en el navegador: rasgos, red y búsqueda; modelos exportados en JSON. |
-| `rl/` | Etapa 2: motor en C++ para Python, agente TD(λ), evaluación Monte Carlo, liga y reto final (ver `rl/README.md`). |
-| `tests/test_game.R` | Pruebas del motor. |
-| `tests/test_fast.R` | Equivalencia del motor rápido con el motor en R. |
+| `cards.R` | The six types of gutter card. |
+| `functions.R` | Utilities: matrices, circular algebra, insertion and rotation on the board. |
+| `game.R` | Rules engine: setup, paths, actions, captures, turns and game. |
+| `policies.R` | Playing policies and solitaire simulation. |
+| `fast.R` | Loading of the fast engine and translation of the R state. |
+| `src/engine.cpp` | Fast engine in C++: captures, insertion and search. |
+| `bench.R` | Paired benchmark of solitaire policies. |
+| `main.R` | Usage example and policy comparison. |
+| `web/index.html` | Web game: you vs. machine or machine vs. machine (rules, search and animations in JavaScript), in English and Spanish. |
+| `web/rl.js`, `web/models/` | Reinforcement-learning agents in the browser: features, network and search; models exported as JSON. |
+| `rl/` | Stage 2: C++ engine for Python, TD(λ) agent, Monte Carlo evaluation, league and final challenge (see `rl/README.md`). |
+| `tests/test_game.R` | Engine tests. |
+| `tests/test_fast.R` | Equivalence of the fast engine with the R engine. |
